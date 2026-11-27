@@ -3,7 +3,6 @@
 - History daemon `clipleafd`
   - Control interface for the UIs and scripts: list, status, restore, pin, delete, clear, live updates (the connection handshake works today)
   - Case-insensitive search over the full content of every entry, file names included
-  - Paste into the focused app: a virtual keyboard that uses the seat's own keymap (so Electron apps like VS Code get the right keys), focused-app tracking, Ctrl+Shift+V for terminals
   - Config file for every setting that is hardcoded today (restore behavior, primary selection, history size, image types, limits and more)
   - Clean shutdown on SIGTERM, a systemd user service, setup docs for Hyprland, sway and others
   - Password manager copies: keep them in memory only, with an expiry, masked in the UIs
@@ -12,7 +11,6 @@
   - WebP thumbnails
   - Tests and benchmarks: copy-to-recorded time, pastes served by the daemon, memory, compared with cursor-clip
 - GUI `clipleaf-default-gui`
-  - Paste into the focused app after picking
   - Config file for every setting that is hardcoded today, with a checkbox in the pop-up that turns auto-paste on or off and remembers the choice
   - Search box
   - Live updates while open, daemon status

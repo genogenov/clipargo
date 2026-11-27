@@ -297,8 +297,11 @@ impl PasteEngine {
     }
 
     fn type_paste(&mut self, app_id: Option<String>) {
-        let (Some(pending), Some(keymap)) = (self.pending.take(), &self.keymap) else {
+        let Some(pending) = self.pending.take() else {
             return;
+        };
+        let Some(keymap) = &self.keymap else {
+            return reply_unavailable(pending.reply, "no keymap yet".into());
         };
         let shortcut = pending.req.shortcut.unwrap_or_else(|| match &app_id {
             Some(app_id) if self.terminals.iter().any(|t| t.eq_ignore_ascii_case(app_id)) => Shortcut::CtrlShiftV,

@@ -29,7 +29,7 @@ Inspired by [wl-clipboard](https://github.com/bugaevc/wl-clipboard).
   - [x] One instance per session, with a control socket and handshake
   - [ ] Control interface: list, restore, pin, delete, clear and live updates for the UIs and scripts
   - [ ] Search over the full content of every entry
-  - [ ] Paste into the focused app, with the right keys in every app (Electron and terminals included)
+  - [x] Paste into the focused app, with the right keys in every app (Electron and terminals included)
   - [ ] Config file and systemd user service
 - [ ] GUI `clipleaf-default-gui`
   - [x] Pop-up that stays running hidden and appears instantly, drawn once at startup so the first open is as fast as the rest
@@ -39,7 +39,7 @@ Inspired by [wl-clipboard](https://github.com/bugaevc/wl-clipboard).
   - [x] Style overrides in your own `style.css`
   - [x] History list with text previews, image thumbnails and file lists
   - [x] Restore the picked entry with Enter or a click
-  - [ ] Paste into the focused app after picking
+  - [x] Paste into the focused app after picking
   - [ ] Search
   - [ ] Live updates while open
   - [ ] Pin, delete and clear
@@ -113,7 +113,20 @@ A pop-up that stays running hidden and appears instantly on a keybinding. Bind t
 bind = SUPER, V, exec, clipleaf-default-gui-ctl toggle   # Hyprland
 ```
 
-`clipleaf-default-gui-ctl [show|hide|toggle]` (no argument = toggle). Esc or a click outside the pop-up closes it. Today it shows the daemon connection status (a dot with a tooltip); the history list comes next. Styles can be overridden in `$XDG_CONFIG_HOME/clipleaf-default-gui/style.css` (or `~/.config/clipleaf-default-gui/style.css`).
+`clipleaf-default-gui-ctl [show|hide|toggle]` (no argument = toggle). Esc or a click outside the pop-up closes it. Pick an entry with a click, or with the arrow keys and Enter: it goes back on the clipboard, the pop-up closes, and the daemon pastes it into the app that had focus. Styles can be overridden in `$XDG_CONFIG_HOME/clipleaf-default-gui/style.css` (or `~/.config/clipleaf-default-gui/style.css`).
+
+### Auto-paste
+
+After a pick, `clipleafd` types the paste shortcut into the focused app on a virtual keyboard of its own: Ctrl+Shift+V in terminals, Ctrl+V everywhere else. It uses the compositor's own keymap, apps get the right keys, and it keeps your current layout and Caps Lock and NumLock state. It needs only standard Wayland protocols, no compositor-specific IPC.
+
+Known limits:
+- It needs `zwp_virtual_keyboard_manager_v1` (Hyprland, sway, niri, labwc, river, Wayfire, COSMIC and others). KDE Plasma doesn't have it: there a pick only puts the entry on the clipboard.
+- The app is found through `zwlr_foreign_toplevel_manager_v1`. Without it (COSMIC), every app gets Ctrl+V, which terminals don't treat as paste.
+- Terminals are recognized by a configurable terminal list of app ids, with a default (kitty, ghostty, foot, Alacritty, WezTerm, Konsole, GNOME Console and others); a terminal not on it gets Ctrl+V.
+- The key sent is the one where V is on a QWERTY keyboard. In layouts that move V (Dvorak, bépo, Neo, Colemak-DH, Workman) that types another letter, until a setting for it arrives.
+- ghostty ignores Ctrl+Shift+V while a non-Latin layout (e.g. Cyrillic and others) is active, the same as when you press it yourself.
+- A compositor binding on Ctrl+V or Ctrl+Shift+V, or Hyprland's `enforce_permissions`, stops the keys before they reach the app.
+- With GTK older than 4.18 the GUI can't tell your active layout, so the paste uses the first one.
 
 ### Examples
 

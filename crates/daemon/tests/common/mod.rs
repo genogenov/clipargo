@@ -19,6 +19,7 @@
 //! compositor) and every `set_selection`, and a test pastes from a source with `paste`.
 #![allow(dead_code)] // each test file uses a different part
 
+pub mod input;
 pub mod ipc;
 pub mod wal;
 
@@ -195,6 +196,8 @@ pub struct Daemon {
     /// Every `set_selection` / `set_primary_selection`, in order, and how many a test consumed.
     sets: Vec<SetSelection>,
     sets_seen: usize,
+    /// Callbacks of `wl_display.sync` requests not answered yet.
+    syncs: VecDeque<u32>,
     fds: VecDeque<OwnedFd>,
     child: Option<Guarded>,
     next_offer: u32,
@@ -258,6 +261,7 @@ impl Daemon {
             sources: Vec::new(),
             sets: Vec::new(),
             sets_seen: 0,
+            syncs: VecDeque::new(),
             fds: VecDeque::new(),
             child: Some(Guarded::new(child)),
             next_offer: SERVER_ID_START,
@@ -405,7 +409,9 @@ impl Daemon {
     /// The owner side: sources created, offered, destroyed, and selections set.
     fn record_source_side(&mut self, request: &Request) {
         let (id, op) = (request.object_id, request.opcode);
-        if id == MANAGER && op == MANAGER_CREATE_DATA_SOURCE {
+        if id == DISPLAY && op == DISPLAY_SYNC {
+            self.syncs.push_back(request.u32_at(0));
+        } else if id == MANAGER && op == MANAGER_CREATE_DATA_SOURCE {
             self.sources.push(Source {
                 id: request.u32_at(0),
                 mimes: Vec::new(),
@@ -443,6 +449,34 @@ impl Daemon {
             assert!(start.elapsed() < WAIT, "clipleafd never: {what}");
             let _ = self.receives_once();
         }
+    }
+
+    /// Accepts the daemon's second connection, the one for auto-paste.
+    pub fn accept_input(&self) -> input::InputPeer {
+        let mut listener = [PollFd::new(self._comp.listener_fd(), PollEvents::IN)];
+        assert!(
+            matches!(poll(&mut listener, Some(WAIT)), Ok(PollResult::Ready(_))),
+            "clipleafd never opened its input connection"
+        );
+        input::InputPeer::new(self._comp.accept())
+    }
+
+    /// Waits until the daemon has sent a `wl_display.sync` on this connection.
+    pub fn wait_sync(&mut self) {
+        self.pump_until("sync", |d| !d.syncs.is_empty());
+    }
+
+    /// Waits for the daemon's next `wl_display.sync` on this connection and answers it.
+    pub fn answer_sync(&mut self) {
+        self.wait_sync();
+        let callback = self.syncs.pop_front().unwrap();
+        self.peer.send(
+            &[
+                raw::callback_done(callback),
+                wire::msg(DISPLAY, DISPLAY_DELETE_ID, &callback.to_ne_bytes()),
+            ]
+            .concat(),
+        );
     }
 
     /// Waits for the next `set_selection` / `set_primary_selection` the daemon sends.

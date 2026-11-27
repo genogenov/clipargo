@@ -16,6 +16,7 @@ use crate::{
             wl_foreign_toplevel::{ForeignToplevelHandleEvent, ForeignToplevelManagerEvent, WlForeignToplevelHandle, ZwlrForeignToplevelManagerV1},
             wl_keyboard::{KeyboardEvent, WlKeyboard},
             wl_registry::WlRegistry,
+            wl_seat::{CAPABILITY_KEYBOARD, SeatEvent},
             wl_virtual_keyboard::{KeyState, WlVirtualKeyboard, ZwpVirtualKeyboardManagerV1},
         },
         wl_buffered_stream::{WlStreamWriter, WlWireMessage},
@@ -46,7 +47,8 @@ struct InputState {
     router: WlMessageRouter,
     registry: WlRegistry,
     setup_callback: Option<u32>,
-    seat_id: u32,
+    seat: Option<BoundInterface<WlSeat>>,
+    keyboard_requested: bool,
     keyboard_manager: Option<BoundInterface<ZwpVirtualKeyboardManagerV1>>,
     virtual_keyboard: Option<WlVirtualKeyboard>,
     focus_query: Option<FocusQuery>,
@@ -56,6 +58,8 @@ struct FocusQuery {
     manager: BoundInterface<ZwlrForeignToplevelManagerV1>,
     // Cleared when the initial state of every toplevel has arrived.
     callback: Option<u32>,
+    // The compositor may end the manager on its own, and a "stop" to it then would be a protocol error.
+    finished: bool,
     toplevels: Vec<Toplevel>,
 }
 
@@ -88,7 +92,8 @@ impl WlInputSession {
                 router,
                 registry,
                 setup_callback: Some(setup_callback),
-                seat_id: 0,
+                seat: None,
+                keyboard_requested: false,
                 keyboard_manager: None,
                 virtual_keyboard: None,
                 focus_query: None,
@@ -112,7 +117,8 @@ impl WlInputSession {
                 .keyboard_manager
                 .as_ref()
                 .ok_or_else(|| Error::other("input session is not ready"))?;
-            let keyboard = manager.create_virtual_keyboard(self.stream.get_writer(), &mut self.state.router, self.state.seat_id)?;
+            let seat = self.state.seat.as_ref().ok_or_else(|| Error::other("input session is not ready"))?;
+            let keyboard = manager.create_virtual_keyboard(self.stream.get_writer(), &mut self.state.router, seat.local_id)?;
             self.state.virtual_keyboard = Some(keyboard);
         }
         if let Some(keyboard) = &self.state.virtual_keyboard {
@@ -156,6 +162,7 @@ impl WlInputSession {
         self.state.focus_query = Some(FocusQuery {
             manager,
             callback: Some(callback),
+            finished: false,
             toplevels: Vec::new(),
         });
         Ok(())
@@ -237,7 +244,15 @@ impl InputState {
                 Ok(None)
             }
             WlInterface::Seat => {
-                WlSeat::parse_message(header.opcode, body, fds)?;
+                // A keyboard made before the seat has one stays inert, so it is asked for only once the seat has one.
+                if let SeatEvent::Capabilities { capabilities } = WlSeat::parse_message(header.opcode, body, fds)?
+                    && capabilities & CAPABILITY_KEYBOARD != 0
+                    && !self.keyboard_requested
+                    && let Some(seat) = &self.seat
+                {
+                    seat.get_keyboard(writer.get_writer(), &mut self.router)?;
+                    self.keyboard_requested = true;
+                }
                 Ok(None)
             }
             WlInterface::Keyboard => match WlKeyboard::parse_message(header.opcode, body, fds)? {
@@ -260,7 +275,12 @@ impl InputState {
                     Ok(None)
                 }
                 // The compositor destroys the manager and sends "delete_id".
-                ForeignToplevelManagerEvent::Finished => Ok(None),
+                ForeignToplevelManagerEvent::Finished => {
+                    if let Some(query) = self.focus_query.as_mut().filter(|q| q.manager.local_id == header.object_id) {
+                        query.finished = true;
+                    }
+                    Ok(None)
+                }
             },
             WlInterface::ForeignToplevelHandle => self.handle_toplevel_event(writer, header.object_id, header.opcode, body, fds),
             WlInterface::ExtDataControlManager
@@ -321,9 +341,8 @@ impl InputState {
         })?;
         let seat = self.registry.bind(writer.get_writer(), &mut self.router, seat)?;
         self.keyboard_manager = Some(self.registry.bind(writer.get_writer(), &mut self.router, manager)?);
-        // The keymap arrives on this keyboard even without focus.
-        seat.get_keyboard(writer.get_writer(), &mut self.router)?;
-        self.seat_id = seat.local_id;
+        // The keyboard is asked for on the seat's "capabilities" event, and its keymap arrives even without focus.
+        self.seat = Some(seat);
         Ok(WlInputSessionEvent::Ready {
             has_toplevels: self.registry.get::<ZwlrForeignToplevelManagerV1>().is_some(),
         })
@@ -348,6 +367,9 @@ impl InputState {
         };
         for toplevel in &query.toplevels {
             self.destroy_toplevel(writer.get_writer(), toplevel.id)?;
+        }
+        if query.finished {
+            return Ok(());
         }
         query.manager.stop(writer.get_writer())
     }
