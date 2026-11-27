@@ -9,11 +9,16 @@ use gtk4::{
     },
     gio::{self, prelude::ApplicationExtManual},
     glib::{self, object::ObjectExt},
-    prelude::{BoxExt, EditableExt, GestureSingleExt, GtkWindowExt, NativeExt, WidgetExt},
+    prelude::{BoxExt, GestureSingleExt, GtkWindowExt, NativeExt, WidgetExt},
 };
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
-use crate::{daemon_client::ClientCommand, history_item::HistoryItem, pubsub::Pub, ui::item_list::ItemList};
+use crate::{
+    daemon_client::ClientCommand,
+    history_item::HistoryItem,
+    pubsub::Pub,
+    ui::{item_list::ItemList, search_field::SearchField},
+};
 
 // TODO: replace with the auto paste setting and its checkbox
 const AUTO_PASTE: bool = true;
@@ -27,6 +32,7 @@ pub struct MainWindow {
     status: gtk4::Box,
     status_tooltip: gtk4::Label,
     item_list: ItemList,
+    search_field: SearchField,
     offline_label: gtk4::Label,
     restore_pending: Cell<bool>,
 }
@@ -46,14 +52,10 @@ impl MainWindow {
         win.add_css_class("clipleaf-backdrop");
 
         let (status, status_tooltip) = build_status_elements();
-        let search_entry = gtk4::SearchEntry::builder()
-            .placeholder_text("Search")
-            .hexpand(true)
-            .css_classes(["clipleaf-search-entry"])
-            .build();
+        let search_field = SearchField::new();
         let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         header.add_css_class("clipleaf-header");
-        header.append(&search_entry);
+        header.append(&search_field.root);
         header.append(&status);
 
         let card = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
@@ -83,6 +85,7 @@ impl MainWindow {
             status,
             status_tooltip,
             item_list,
+            search_field,
             offline_label,
             restore_pending: Cell::new(false),
         });
@@ -90,12 +93,18 @@ impl MainWindow {
         let p = main.clone();
         main.item_list.connect_activate(move |id| p.restore(id));
 
-        // `changed`, not `search-changed`: that one always waits for a timeout, even with a 0 delay.
         let p = main.clone();
-        search_entry.connect_changed(move |entry| p.item_list.set_query(&entry.text()));
-        // The entry handles Escape itself (stop-search), so the window's Escape handler never sees it.
+        main.search_field.connect_query_changed(move |query| p.item_list.set_query(query));
         let p = main.clone();
-        search_entry.connect_stop_search(move |_| p.hide());
+        main.search_field.connect_activate(move || {
+            if let Some(id) = p.item_list.selected_id() {
+                p.restore(id);
+            }
+        });
+        let p = main.clone();
+        main.search_field.connect_escape(move || p.hide());
+        let p = main.clone();
+        main.search_field.connect_navigate(move |rows| p.item_list.move_selection(rows));
 
         let keys = gtk4::EventControllerKey::new();
         let p = main.clone();
@@ -136,7 +145,6 @@ impl MainWindow {
         if !is_connected {
             self.restore_pending.set(false);
             self.offline_label.set_label(text);
-            self.win.set_focus(None::<&gtk4::Widget>);
         }
     }
 
@@ -151,12 +159,14 @@ impl MainWindow {
         }
         // Read while the pop-up still has the keyboard focus.
         let paste = AUTO_PASTE.then(|| self.paste_request());
-        self.hide();
+        self.unmap();
         if let Some(paste) = paste {
             // The compositor has unmapped the pop-up and moved the focus back once the sync returns.
             self.win.display().sync();
             let _ = self.client_sender.try_publish(ClientCommand::Paste(paste));
         }
+        // After the paste request: widening the list back re-creates rows, which can take a while.
+        self.search_field.clear();
     }
 
     // The keys are typed with the user's layout and locks, so the app stays in them.
@@ -213,15 +223,18 @@ impl MainWindow {
     }
     pub fn show(&self) {
         self.win.present();
-        if self.item_list.root.is_visible() {
-            self.item_list.focus();
-        }
+        self.search_field.focus();
         let _ = self.client_sender.try_publish(ClientCommand::SetVisible);
     }
     pub fn hide(&self) {
+        self.unmap();
+        self.search_field.clear();
+    }
+    fn unmap(&self) {
         self.win.set_visible(false);
         let _ = self.client_sender.try_publish(ClientCommand::SetHidden);
     }
+
     pub fn toggle(&self) {
         if self.win.is_visible() { self.hide() } else { self.show() }
     }

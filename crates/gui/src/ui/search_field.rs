@@ -1,0 +1,114 @@
+use std::{cell::Cell, rc::Rc};
+
+use gtk4::{
+    gdk,
+    glib::{self, object::CastNone},
+    prelude::{BoxExt, EditableExt, WidgetExt},
+};
+
+const PAGE_ROWS: i32 = 5;
+
+pub struct SearchField {
+    pub root: gtk4::Box,
+    entry: gtk4::SearchEntry,
+}
+
+impl SearchField {
+    pub fn new() -> Self {
+        let entry = gtk4::SearchEntry::builder()
+            .placeholder_text("Search")
+            .css_classes(["clipleaf-search-entry", "collapsed"])
+            .build();
+        // Collapsed while inactive by a negative margin in CSS (animated there), never hidden: a
+        // hidden entry loses the focus, and the first key would have to be forwarded to it, past
+        // the input method. The box clips the part that is slid out.
+        let root = gtk4::Box::builder()
+            .hexpand(true)
+            .overflow(gtk4::Overflow::Hidden)
+            .css_classes(["clipleaf-search"])
+            .build();
+        root.append(&entry);
+        // GTK CSS has no `height`, only a `min-height` floor, so the collapsed margin has to be the
+        // entry's real height, which the theme decides: measured once it is styled.
+        entry.connect_realize(|entry| {
+            let (_, height, _, _) = entry.measure(gtk4::Orientation::Vertical, -1);
+            let css = gtk4::CssProvider::new();
+            css.load_from_string(&format!(".clipleaf-search-entry.collapsed {{ margin-top: -{height}px; }}"));
+            gtk4::style_context_add_provider_for_display(&entry.display(), &css, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+        });
+        connect_active_changed(&entry, |entry, active| {
+            if active {
+                entry.remove_css_class("collapsed");
+            } else {
+                entry.add_css_class("collapsed");
+            }
+        });
+
+        Self { root, entry }
+    }
+
+    pub fn connect_query_changed(&self, f: impl Fn(&str) + 'static) {
+        self.entry.connect_changed(move |entry| f(&entry.text()));
+    }
+
+    pub fn connect_activate(&self, f: impl Fn() + 'static) {
+        self.entry.connect_activate(move |_| f());
+    }
+
+    pub fn connect_escape(&self, f: impl Fn() + 'static) {
+        self.entry.connect_stop_search(move |entry| {
+            if entry.text().is_empty() {
+                f();
+            } else {
+                entry.set_text("");
+            }
+        });
+    }
+
+    pub fn connect_navigate(&self, f: impl Fn(i32) + 'static) {
+        let nav = gtk4::EventControllerKey::new();
+        nav.connect_key_pressed(move |_, key, _, _| {
+            let delta = match key {
+                gdk::Key::Up | gdk::Key::KP_Up => -1,
+                gdk::Key::Down | gdk::Key::KP_Down => 1,
+                gdk::Key::Page_Up | gdk::Key::KP_Page_Up => -PAGE_ROWS,
+                gdk::Key::Page_Down | gdk::Key::KP_Page_Down => PAGE_ROWS,
+                // Nothing else can take the focus, so Tab would only move it off the entry.
+                gdk::Key::Tab | gdk::Key::ISO_Left_Tab => return glib::Propagation::Stop,
+                _ => return glib::Propagation::Proceed,
+            };
+            f(delta);
+            glib::Propagation::Stop
+        });
+        self.entry.add_controller(nav);
+    }
+
+    pub fn focus(&self) {
+        self.entry.grab_focus();
+    }
+
+    pub fn clear(&self) {
+        self.entry.set_text("");
+    }
+}
+
+/// `f` gets whether the field is active: it has text, or an input method is composing. Its
+/// uncommitted text (pinyin before a character is picked) isn't in the entry's text yet, but it
+/// must be visible.
+fn connect_active_changed(entry: &gtk4::SearchEntry, f: impl Fn(&gtk4::SearchEntry, bool) + 'static) {
+    let composing = Rc::new(Cell::new(false));
+    let update = {
+        let composing = composing.clone();
+        move |entry: &gtk4::SearchEntry| f(entry, composing.get() || !entry.text().is_empty())
+    };
+    let update = Rc::new(update);
+    let on_change = update.clone();
+    entry.connect_changed(move |entry| on_change(entry));
+    if let Some(text) = entry.delegate().and_downcast::<gtk4::Text>() {
+        let entry = entry.clone();
+        text.connect_preedit_changed(move |_, preedit| {
+            composing.set(!preedit.is_empty());
+            update(&entry);
+        });
+    }
+}

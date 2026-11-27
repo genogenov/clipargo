@@ -14,7 +14,7 @@ use gtk4::{
         object::{Cast, CastNone},
         variant::ToVariant,
     },
-    prelude::{BoxExt, EventControllerExt, FilterExt, GestureSingleExt, ListItemExt, RootExt, WidgetExt},
+    prelude::{BoxExt, EventControllerExt, FilterExt, GestureSingleExt, ListItemExt, WidgetExt},
 };
 
 use crate::{history_item::HistoryItem, ui::row_widgets::RowWidgets};
@@ -54,6 +54,8 @@ impl ItemList {
             .factory(&factory)
             .css_classes(["clipleaf-item-list"])
             .build();
+        // The search entry keeps the keyboard focus: a row can't take it, not even on a click.
+        list_view.set_can_focus(false);
 
         // GTK's own single click activation also selects rows on hover, so a click activates here instead.
         // The row's own gesture handles the release first and selects the clicked row.
@@ -156,9 +158,7 @@ impl ItemList {
         self.total.set(total);
         // The filter runs on the new items within the splice; the query is kept.
         self.item_list.splice(0, self.item_list.n_items(), &objs);
-        // While a query is typed, the search entry keeps the focus.
-        let searching = !self.query.borrow().is_empty();
-        self.show_results(!searching);
+        self.show_results();
     }
 
     pub fn set_query(&self, text: &str) {
@@ -172,7 +172,7 @@ impl ItemList {
             QueryChange::Different => FilterChange::Different,
         };
         self.filter.changed(change);
-        self.show_results(false);
+        self.show_results();
     }
 
     pub fn connect_activate(&self, f: impl Fn(u64) + 'static) {
@@ -184,15 +184,27 @@ impl ItemList {
         });
     }
 
-    pub fn focus(&self) {
-        if self.list_window.is_visible() {
-            self.list_view.grab_focus();
+    /// Moves the selection by `delta` rows, clamped to the shown ones.
+    pub fn move_selection(&self, delta: i32) {
+        let shown = self.selection.n_items();
+        if shown == 0 {
+            return;
         }
+        let selected = match self.selection.selected() {
+            gtk4::INVALID_LIST_POSITION => 0,
+            pos => pos,
+        };
+        let pos = selected.saturating_add_signed(delta).min(shown - 1);
+        self.list_view.scroll_to(pos, ListScrollFlags::SELECT, None);
     }
 
-    /// Selects the newest shown entry and updates the labels. `focus_list` moves the keyboard focus
-    /// to the list, or off it when nothing is shown.
-    fn show_results(&self, focus_list: bool) {
+    pub fn selected_id(&self) -> Option<u64> {
+        let boxed = self.selection.selected_item().and_downcast::<glib::BoxedAnyObject>()?;
+        Some(history_item(&boxed).summary.id)
+    }
+
+    /// Selects the newest shown entry and updates the labels.
+    fn show_results(&self) {
         let (shown, loaded) = (self.selection.n_items(), self.item_list.n_items());
         let empty = shown == 0;
         self.list_window.set_visible(!empty);
@@ -205,14 +217,7 @@ impl ItemList {
             self.count_label.set_label(&format!("{shown} of {loaded}"));
         }
         if !empty {
-            let flags = if focus_list {
-                ListScrollFlags::FOCUS | ListScrollFlags::SELECT
-            } else {
-                ListScrollFlags::SELECT
-            };
-            self.list_view.scroll_to(0, flags, None);
-        } else if focus_list && let Some(root) = self.root.root() {
-            root.set_focus(None::<&gtk4::Widget>);
+            self.list_view.scroll_to(0, ListScrollFlags::SELECT, None);
         }
     }
 }
