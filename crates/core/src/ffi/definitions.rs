@@ -143,6 +143,7 @@ pub const SOL_SOCKET: i32 = 0xffff;
 
 pub const PRIO_PROCESS: i32 = 0;
 
+pub const CLOCK_MONOTONIC: i32 = 1;
 pub const CLOCK_THREAD_CPUTIME_ID: i32 = 3;
 
 #[repr(C)]

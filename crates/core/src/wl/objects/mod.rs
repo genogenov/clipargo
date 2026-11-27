@@ -5,7 +5,11 @@ pub mod wl_data_managers;
 pub mod wl_data_offer;
 pub mod wl_data_source;
 pub mod wl_display;
+pub mod wl_foreign_toplevel;
+pub mod wl_keyboard;
 pub mod wl_registry;
+pub mod wl_seat;
+pub mod wl_virtual_keyboard;
 
 pub trait WlObject {
     type Ops: Into<u16>;
@@ -24,6 +28,11 @@ pub enum WlInterface {
     DataControlDevice,
     DataControlSource,
     DataControlOffer,
+    Keyboard,
+    ZwpVirtualKeyboardManager,
+    VirtualKeyboard,
+    ZwlrForeignToplevelManager,
+    ForeignToplevelHandle,
 }
 
 pub trait WlGlobal: WlObject {

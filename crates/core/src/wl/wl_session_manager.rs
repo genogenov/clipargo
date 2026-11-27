@@ -228,6 +228,11 @@ impl WlSessionManager {
                 }
             }
             WlInterface::Seat => Ok(None),
+            WlInterface::Keyboard
+            | WlInterface::ZwpVirtualKeyboardManager
+            | WlInterface::VirtualKeyboard
+            | WlInterface::ZwlrForeignToplevelManager
+            | WlInterface::ForeignToplevelHandle => Err(Error::other(format!("{interface:?} is not used on the data control connection"))),
             WlInterface::ExtDataControlManager => Ok(None),
             WlInterface::ZwlrDataControlManager => Ok(None),
             WlInterface::DataDeviceManager => Ok(None),

@@ -1,9 +1,12 @@
 use std::fmt::Debug;
 use std::marker::PhantomData;
 
+use crate::wl::objects::WlGlobal;
 use crate::wl::objects::wl_data_managers::{ExtDataControlManagerV1, ZwlrDataControlManagerV1};
-use crate::wl::objects::{MessageHeader, WlInterface, WlObject, WlStr, wl_enum, wl_str_bytes};
-use crate::wl::objects::{NoEvents, WlGlobal};
+use crate::wl::objects::wl_foreign_toplevel::ZwlrForeignToplevelManagerV1;
+use crate::wl::objects::wl_seat::WlSeat;
+use crate::wl::objects::wl_virtual_keyboard::ZwpVirtualKeyboardManagerV1;
+use crate::wl::objects::{MessageHeader, WlObject, WlStr, wl_enum};
 use crate::wl::wl_message_reader::WlMessageReader;
 use crate::wl::wl_message_router::WlMessageRouter;
 use crate::wl::wl_message_writer::WlMessageWriter;
@@ -14,7 +17,13 @@ struct Known {
 const fn known<I: WlGlobal>() -> Known {
     Known { name: &I::NAME }
 }
-const KNOWN: [Known; 3] = [known::<WlSeat>(), known::<ExtDataControlManagerV1>(), known::<ZwlrDataControlManagerV1>()];
+const KNOWN: [Known; 5] = [
+    known::<WlSeat>(),
+    known::<ExtDataControlManagerV1>(),
+    known::<ZwlrDataControlManagerV1>(),
+    known::<ZwpVirtualKeyboardManagerV1>(),
+    known::<ZwlrForeignToplevelManagerV1>(),
+];
 
 #[derive(Debug, Clone, Copy)]
 pub struct RegistryInterface<I>
@@ -48,26 +57,6 @@ impl<I: WlGlobal> BoundInterface<I> {
 impl<I: WlGlobal> WlObject for BoundInterface<I> {
     type Ops = I::Ops;
     type Events = I::Events;
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct WlSeat;
-impl WlObject for WlSeat {
-    type Ops = WlSeatOps;
-    type Events = NoEvents;
-}
-impl WlGlobal for WlSeat {
-    const MAX_VERSION: u32 = 1;
-    const NAME: WlStr = wl_str_bytes!("wl_seat");
-    const INTERFACE: WlInterface = WlInterface::Seat;
-}
-wl_enum! {
-    pub enum WlSeatOps {
-        GetPointer = 0,
-        GetKeyboard = 1,
-        GetTouch = 2,
-        Release = 3,
-    }
 }
 
 wl_enum! {

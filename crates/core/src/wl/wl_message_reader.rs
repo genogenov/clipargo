@@ -32,6 +32,14 @@ impl<'a> WlMessageReader<'a> {
 
         Some(&str_chunk[..length - 1])
     }
+
+    pub fn array(&mut self) -> Option<&'a [u8]> {
+        let (chunk, rest) = self.0.split_first_chunk::<4>()?;
+        let length = u32::from_ne_bytes(*chunk) as usize;
+        let (array, rest) = rest.split_at_checked(length.checked_add(3)? & !3)?;
+        self.0 = rest;
+        Some(&array[..length])
+    }
 }
 
 #[cfg(test)]
