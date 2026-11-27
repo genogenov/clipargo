@@ -8,12 +8,13 @@ use std::{
 };
 
 use clipleaf_core::ffi::event_fd::EventFd;
-use clipleaf_ipc::protocol::v1::models::Restore;
+use clipleaf_ipc::protocol::v1::models::{Paste, Restore};
 
 use crate::ipc::message_handler::ReplyWaitHandle;
 
 pub enum IpcRequest {
     Restore { id: u64, reply: ReplyWaitHandle<Restore> },
+    Paste { req: Paste, reply: ReplyWaitHandle<Paste> },
 }
 
 #[derive(Clone)]

@@ -4,6 +4,7 @@ mod index;
 mod ipc;
 mod jobs;
 mod offer;
+mod paste_engine;
 mod storage;
 mod work_queue;
 
@@ -12,7 +13,7 @@ use std::{
     os::fd::AsFd,
     process::ExitCode,
     sync::{Arc, mpsc::Sender},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use clipleaf_core::{
@@ -38,6 +39,7 @@ use crate::{
         offers_fetch::FetchJobDispatcher,
         serve::{ServeJob, spawn_servers},
     },
+    paste_engine::{DEFAULT_TERMINALS, PasteEngine},
     storage::{
         FsDataStore, MAX_ENTRY_ID,
         wal::log::{LogMsg, Restored, WriteAheadLog},
@@ -57,6 +59,7 @@ struct Daemon {
     snapshot: SnapshotHandle,
     index_tx: Sender<IndexMsg>,
     ipc_requests: IpcRequestQueue,
+    paste: PasteEngine,
     fetch_dispatcher: FetchJobDispatcher,
     pending_main_fetch: Option<JobId>,
     pending_primary_fetch: Option<JobId>,
@@ -103,6 +106,8 @@ impl Daemon {
         let mut stream = WlBufferedStream::connect_from_env()?;
         stream.set_nonblocking_writes();
         let session = WlSessionManager::initialize(stream)?;
+        // TODO: read the terminal list from the config file
+        let paste = PasteEngine::start(DEFAULT_TERMINALS.map(String::from).to_vec());
         let jobs = JobList::new()?;
         let payloads_dir = store.payloads_dir();
 
@@ -124,6 +129,7 @@ impl Daemon {
             fetch_dispatcher: FetchJobDispatcher::new(payloads_dir, index_tx.clone(), FETCH_IDLE_TIMEOUT),
             index_tx,
             ipc_requests,
+            paste,
             pending_main_fetch: None,
             pending_main_restore: None,
             pending_primary_fetch: None,
@@ -196,6 +202,7 @@ impl Daemon {
         while let Some(req) = self.ipc_requests.try_next() {
             match req {
                 IpcRequest::Restore { id, reply } => self.restore_entry(id, reply),
+                IpcRequest::Paste { req, reply } => self.paste.request(&mut self.session, req, reply),
             }
         }
         Ok(())
@@ -279,20 +286,32 @@ fn run() -> io::Result<()> {
     let mut first_primary_selection_event = true;
     loop {
         daemon.session.flush()?; // one sendmsg per iteration
+        daemon.paste.flush();
         let events = PollEvents::IN
             | if daemon.session.has_pending_writes() {
                 PollEvents::OUT
             } else {
                 PollEvents::EMPTY
             };
-        let (wl_events, job_events, ipc_events) = {
+        let input_events = PollEvents::IN
+            | if daemon.paste.has_pending_writes() {
+                PollEvents::OUT
+            } else {
+                PollEvents::EMPTY
+            };
+        let timeout = daemon.paste.next_deadline().map(|d| d.saturating_duration_since(Instant::now()));
+        let (wl_events, job_events, ipc_events, input_events) = {
+            // Without an input connection the last entry is a placeholder that is not polled.
+            let input_fd = daemon.paste.as_fd();
             let mut fds = [
                 PollFd::new(daemon.session.as_fd(), events),
                 PollFd::new(daemon.jobs.as_fd(), PollEvents::IN),
                 PollFd::new(daemon.ipc_requests.as_fd(), PollEvents::IN),
+                PollFd::new(input_fd.unwrap_or(daemon.jobs.as_fd()), input_events),
             ];
-            poll(&mut fds, None)?;
-            (fds[0].revents(), fds[1].revents(), fds[2].revents())
+            let polled = if input_fd.is_some() { fds.len() } else { fds.len() - 1 };
+            poll(&mut fds[..polled], timeout)?;
+            (fds[0].revents(), fds[1].revents(), fds[2].revents(), fds[3].revents())
         }; // borrow ends before the drain
         if wl_events.has_any(PollEvents::NVAL) {
             return Err(Error::other("wayland socket not open"));
@@ -361,6 +380,7 @@ fn run() -> io::Result<()> {
                 WlSessionEvent::DataControlCancelled { source } => {
                     daemon.data_owner.on_cancelled(&mut daemon.session, source)?;
                 }
+                WlSessionEvent::SyncDone { callback_id } => daemon.paste.on_sync_done(callback_id),
                 _ => {}
             }
         }
@@ -373,6 +393,11 @@ fn run() -> io::Result<()> {
             daemon.handle_selection_changed(first_primary_selection_event, true);
             first_primary_selection_event = false;
         }
+
+        if input_events.has_any(PollEvents::IN | PollEvents::ERR | PollEvents::HUP | PollEvents::NVAL) {
+            daemon.paste.handle_events();
+        }
+        daemon.paste.on_timeout(Instant::now());
 
         if ipc_events.has_any(PollEvents::IN) {
             daemon.handle_ipc_requests()?;

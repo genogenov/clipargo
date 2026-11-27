@@ -6,7 +6,7 @@ use clipleaf_core::{
 };
 use clipleaf_ipc::protocol::{
     handshake::{ErrorCode, ErrorReply, Hello, HelloReply},
-    v1::models::{EntrySummary, FileOp, Kind, List, ListReply, Restore, Selection, Thumb, TypeSummary},
+    v1::models::{EntrySummary, FileOp, Kind, List, ListReply, Paste, Restore, Selection, Thumb, TypeSummary},
 };
 
 use crate::{
@@ -20,6 +20,7 @@ use crate::{
 
 const SUPPORTED_VERSION: u32 = 1;
 const SERVER_STRING: &str = concat!("clipleafd ", env!("CARGO_PKG_VERSION"));
+const FEATURES: [&str; 1] = ["paste"];
 
 #[derive(Clone)]
 pub struct HandlerV1 {
@@ -44,7 +45,7 @@ impl RequestMessageHandler for HandlerV1 {
 
         Ok(HelloReply {
             version: SUPPORTED_VERSION,
-            features: Vec::new(),
+            features: msg.features.into_iter().filter(|f| FEATURES.contains(&f.as_str())).collect(),
             daemon: Some(SERVER_STRING.into()),
         })
     }
@@ -82,6 +83,14 @@ impl RequestMessageHandler for HandlerV1 {
         // On a send error the dropped handle replies with Error "internal".
         if let Err(e) = self.request_sender.send(IpcRequest::Restore { id: req.id, reply }) {
             log_error!("Failed to queue restore of entry {}: {e}", req.id);
+        }
+        Ok(())
+    }
+
+    fn paste(&mut self, req: Paste, reply: ReplyWaitHandle<Paste>) -> io::Result<()> {
+        // On a send error the dropped handle replies with Error "internal".
+        if let Err(e) = self.request_sender.send(IpcRequest::Paste { req, reply }) {
+            log_error!("Failed to queue a paste: {e}");
         }
         Ok(())
     }

@@ -24,7 +24,7 @@ use clipleaf_ipc::{
         error::ProtocolError,
         handshake::{ErrorCode, ErrorReply, Hello},
         header::{Header, MAX_FRAME_LEN, MAX_REQUEST_LEN, MessageType, RequestType},
-        v1::models::{List, Restore},
+        v1::models::{List, Paste, Restore},
     },
 };
 
@@ -164,6 +164,10 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
                                 }
                             }
                             Ok(None) => {}
+                            Err(e) if e.kind() == ErrorKind::UnexpectedEof => {
+                                log_debug!("Client closed the connection.");
+                                break;
+                            }
                             Err(e) => {
                                 log_error!("Failed to fill read buffer: {e}. Dropping connection.");
                                 break;
@@ -423,7 +427,30 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
             RequestType::Delete => todo!(),
             RequestType::Clear => todo!(),
             RequestType::Subscribe => todo!(),
-            RequestType::Paste => todo!(),
+            RequestType::Paste => {
+                if *state != State::Ready {
+                    Self::write_error(
+                        out_buf,
+                        req.0.req_id,
+                        ErrorCode::BadRequest,
+                        "Paste command can only be sent after handshake.".to_string(),
+                    )?;
+                    return Ok(());
+                }
+                let Ok(msg) = decode_body::<Paste>(req.1) else {
+                    Self::write_error(
+                        out_buf,
+                        req.0.req_id,
+                        ErrorCode::BadRequest,
+                        "Invalid or malformed Paste command.".to_string(),
+                    )?;
+                    return Ok(());
+                };
+
+                handler.paste(msg, sink.handle(req.0.req_id))?;
+
+                Ok(())
+            }
         }
     }
 }

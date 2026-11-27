@@ -1,9 +1,12 @@
 use std::{cell::Cell, rc::Rc};
 
 use clipleaf_default_gui::GuiCommand;
-use clipleaf_ipc::protocol::v1::models::ListReply;
+use clipleaf_ipc::protocol::v1::models::{ListReply, Paste};
 use gtk4::{
-    gdk::{self, prelude::SurfaceExt},
+    gdk::{
+        self,
+        prelude::{DeviceExt, DisplayExt, SeatExt, SurfaceExt},
+    },
     gio::{self, prelude::ApplicationExtManual},
     glib::{self, object::ObjectExt},
     prelude::{BoxExt, GestureSingleExt, GtkWindowExt, NativeExt, WidgetExt},
@@ -11,6 +14,9 @@ use gtk4::{
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
 use crate::{daemon_client::ClientCommand, pubsub::Pub, ui::item_list::ItemList};
+
+// TODO: replace with the auto paste setting and its checkbox
+const AUTO_PASTE: bool = true;
 
 pub struct MainWindow {
     win: gtk4::ApplicationWindow,
@@ -127,8 +133,32 @@ impl MainWindow {
 
     pub fn on_restored(&self, restore_successful: bool) {
         self.restore_pending.set(false);
-        if restore_successful {
-            self.hide();
+        if !restore_successful {
+            return;
+        }
+        // Read while the pop-up still has the keyboard focus.
+        let paste = AUTO_PASTE.then(|| self.paste_request());
+        self.hide();
+        if let Some(paste) = paste {
+            // The compositor has unmapped the pop-up and moved the focus back once the sync returns.
+            self.win.display().sync();
+            let _ = self.client_sender.try_publish(ClientCommand::Paste(paste));
+        }
+    }
+
+    // The keys are typed with the user's layout and locks, so the app stays in them.
+    fn paste_request(&self) -> Paste {
+        let keyboard = self.win.display().default_seat().and_then(|s| s.keyboard());
+        // "active-layout-index" exists from GTK 4.18 on, older GTK sends no layout.
+        let layout = keyboard
+            .as_ref()
+            .filter(|k| k.find_property("active-layout-index").is_some())
+            .and_then(|k| u32::try_from(k.property::<i32>("active-layout-index")).ok());
+        Paste {
+            layout,
+            caps_lock: keyboard.as_ref().is_some_and(|k| k.is_caps_locked()),
+            num_lock: keyboard.as_ref().is_some_and(|k| k.is_num_locked()),
+            shortcut: None,
         }
     }
 

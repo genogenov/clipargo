@@ -14,7 +14,7 @@ use clipleaf_ipc::{
     client::{Client, error::ClientError},
     protocol::{
         self,
-        v1::models::{Formats, ListReply, Restore, Selection},
+        v1::models::{Formats, ListReply, Paste, Restore, Selection},
     },
 };
 
@@ -24,6 +24,7 @@ pub enum ClientCommand {
     SetVisible,
     SetHidden,
     Restore { id: u64 },
+    Paste(Paste),
 }
 
 pub enum ClientEvent {
@@ -206,6 +207,11 @@ impl DaemonClient {
                     res = Self::restore(client, id, sender).map(|failed| relist |= failed);
                 }
             }
+            ClientCommand::Paste(req) => {
+                if res.is_ok() {
+                    res = Self::paste(client, &req);
+                }
+            }
         });
         res?;
         match client {
@@ -244,6 +250,20 @@ impl DaemonClient {
             })
             .map_err(ClientError::Io)?;
         Ok(failed)
+    }
+
+    fn paste(client: &mut Option<&mut Client>, req: &Paste) -> Result<(), ClientError> {
+        let Some(c) = client else {
+            log_debug!("Dropping paste: not connected");
+            return Ok(());
+        };
+        match c.call(req) {
+            Ok(reply) => log_debug!("Pasted with {:?} into {:?}", reply.shortcut, reply.app_id),
+            // An older daemon answers "unknown_request", a compositor without a virtual keyboard "unavailable".
+            Err(ClientError::ResponseError(e)) => log_debug!("Paste not done: {e}"),
+            Err(e) => return Err(e),
+        }
+        Ok(())
     }
 }
 

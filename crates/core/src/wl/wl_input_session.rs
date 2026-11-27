@@ -37,8 +37,6 @@ pub enum KeyStep {
     Modifiers { depressed: u32, latched: u32, locked: u32, group: u32 },
 }
 
-// A second Wayland connection for input, so its protocol errors never end the data control session.
-// Nothing here blocks: the setup and the focus queries advance as events arrive.
 pub struct WlInputSession {
     stream: WlBufferedStream,
     state: InputState,
@@ -98,7 +96,6 @@ impl WlInputSession {
         })
     }
 
-    /// Returns the next event, or `Ok(None)` once nothing complete is buffered and the socket has nothing more to read.
     pub fn try_next_event(&mut self) -> io::Result<Option<WlInputSessionEvent>> {
         match Self::read_event(&mut self.stream, &mut self.state) {
             Ok(ev) => Ok(Some(ev)),
@@ -292,7 +289,8 @@ impl InputState {
         let index = query
             .toplevels
             .iter()
-            .position(|t| t.id == id)
+            // A new toplevel's events follow its announcement, so the search from the back finds it first.
+            .rposition(|t| t.id == id)
             .ok_or_else(|| Error::other(format!("Event for unknown toplevel {id}")))?;
         match event {
             ForeignToplevelHandleEvent::AppId { app_id } => query.toplevels[index].app_id = Some(String::from_utf8_lossy(app_id).into()),
