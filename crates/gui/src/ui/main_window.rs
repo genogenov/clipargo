@@ -1,7 +1,7 @@
 use std::{cell::Cell, rc::Rc};
 
 use clipleaf_default_gui::GuiCommand;
-use clipleaf_ipc::protocol::v1::models::{ListReply, Paste};
+use clipleaf_ipc::protocol::v1::models::Paste;
 use gtk4::{
     gdk::{
         self,
@@ -13,7 +13,7 @@ use gtk4::{
 };
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
-use crate::{daemon_client::ClientCommand, pubsub::Pub, ui::item_list::ItemList};
+use crate::{daemon_client::ClientCommand, history_item::HistoryItem, pubsub::Pub, ui::item_list::ItemList};
 
 // TODO: replace with the auto paste setting and its checkbox
 const AUTO_PASTE: bool = true;
@@ -127,8 +127,8 @@ impl MainWindow {
         }
     }
 
-    pub fn set_list(&self, list: ListReply) {
-        self.item_list.set_list(list);
+    pub fn set_list(&self, items: Vec<HistoryItem>, total: u64) {
+        self.item_list.set_list(items, total);
     }
 
     pub fn on_restored(&self, restore_successful: bool) {

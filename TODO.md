@@ -14,6 +14,7 @@
   - Config file for every setting that is hardcoded today, with a checkbox in the pop-up that turns auto-paste on or off and remembers the choice
   - Search box
   - Live updates while open, daemon status
+  - Show the whole history however large it is, not only the newest 100
   - Pin, delete and clear
   - Theming pass: documented element names and state classes, live reload of `style.css`
   - Large preview of the original image
@@ -39,6 +40,7 @@
 
 - GUI: setting to open the pop-up centered or at the mouse pointer, and closing it with a click on any monitor
 - Older compositors: fallback to `zwlr_data_control_manager_v1` (river, Wayfire, sway before 1.11)
+- Search: full case folding, so "strasse" finds "Straße" and "file" finds "ﬁle" (ligatures from PDFs)
 - Clipboard syncing across devices
 - `clipleafctl --json` output for scripts
 - `paste -t text`: the best text type

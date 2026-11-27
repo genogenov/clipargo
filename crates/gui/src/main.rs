@@ -1,5 +1,6 @@
 mod args;
 mod daemon_client;
+mod history_item;
 mod instance;
 mod pubsub;
 mod state;

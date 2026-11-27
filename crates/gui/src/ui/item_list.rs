@@ -1,6 +1,5 @@
-use std::collections::HashMap;
+use std::{cell::Ref, collections::HashMap};
 
-use clipleaf_ipc::protocol::v1::models::{EntrySummary, ListReply};
 use gtk4::{
     ListScrollFlags, ListView, ScrolledWindow, SignalListItemFactory, SingleSelection,
     gio::{self, prelude::ListModelExt},
@@ -12,7 +11,7 @@ use gtk4::{
     prelude::{BoxExt, EventControllerExt, GestureSingleExt, ListItemExt, RootExt, WidgetExt},
 };
 
-use crate::ui::row_widgets::RowWidgets;
+use crate::{history_item::HistoryItem, ui::row_widgets::RowWidgets};
 
 pub struct ItemList {
     item_list: gio::ListStore,
@@ -63,11 +62,9 @@ impl ItemList {
 
             list_item.connect_item_notify(move |list_item| match list_item.item() {
                 Some(obj) => {
-                    let Some(boxed) = obj.downcast_ref::<glib::BoxedAnyObject>() else {
-                        return;
-                    };
-                    let entry = boxed.borrow::<EntrySummary>();
-                    row.fill(&entry)
+                    if let Some(boxed) = obj.downcast_ref::<glib::BoxedAnyObject>() {
+                        row.fill(&history_item(boxed).summary)
+                    }
                 }
                 None => row.clear(),
             });
@@ -118,28 +115,26 @@ impl ItemList {
         }
     }
 
-    pub fn set_list(&self, reply: ListReply) {
-        let len = reply.total;
+    pub fn set_list(&self, items: Vec<HistoryItem>, total: u64) {
         let mut old: HashMap<u64, glib::BoxedAnyObject> = (0..self.item_list.n_items())
             .filter_map(|i| self.item_list.item(i).and_downcast::<glib::BoxedAnyObject>())
-            .map(|b| {
-                let id = b.borrow::<EntrySummary>().id;
-                (id, b)
+            .map(|boxed| {
+                let id = history_item(&boxed).summary.id;
+                (id, boxed)
             })
             .collect();
-        let objs: Vec<glib::BoxedAnyObject> = reply
-            .entries
+        let objs: Vec<glib::BoxedAnyObject> = items
             .into_iter()
-            .map(|e| match old.remove(&e.id) {
-                Some(b) if *b.borrow::<EntrySummary>() == e => b,
-                _ => glib::BoxedAnyObject::new(e),
+            .map(|new| match old.remove(&new.summary.id) {
+                Some(boxed) if history_item(&boxed).summary == new.summary => boxed,
+                _ => glib::BoxedAnyObject::new(new),
             })
             .collect();
         self.item_list.splice(0, self.item_list.n_items(), &objs);
         if objs.is_empty() {
             self.show_empty(true);
         } else {
-            self.count_label.set_label(&format!("{} items", len));
+            self.count_label.set_label(&format!("{} items", total));
             self.show_empty(false);
             self.list_view.scroll_to(0, ListScrollFlags::FOCUS | ListScrollFlags::SELECT, None);
         }
@@ -149,7 +144,7 @@ impl ItemList {
         let items = self.item_list.clone();
         self.list_view.connect_activate(move |_, pos| {
             if let Some(boxed) = items.item(pos).and_downcast::<glib::BoxedAnyObject>() {
-                f(boxed.borrow::<EntrySummary>().id);
+                f(history_item(&boxed).summary.id);
             }
         });
     }
@@ -170,4 +165,10 @@ impl ItemList {
             self.focus();
         }
     }
+}
+
+/// The `HistoryItem` in a ListStore object. `BoxedAnyObject::borrow` panics on another type, so
+/// this is the only place that names it.
+fn history_item(boxed: &glib::BoxedAnyObject) -> Ref<'_, HistoryItem> {
+    boxed.borrow::<HistoryItem>()
 }

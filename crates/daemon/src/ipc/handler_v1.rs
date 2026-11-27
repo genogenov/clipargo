@@ -51,11 +51,14 @@ impl RequestMessageHandler for HandlerV1 {
     }
 
     fn list(&mut self, msg: List, reply: ReplyWaitHandle<List>) -> io::Result<()> {
-        let snapshot = self.snapshot.get_clone();
-
         if msg.query.is_some() {
-            todo!()
+            return reply.set_reply(Err(ErrorReply {
+                code: ErrorCode::Unavailable,
+                message: "search not supported yet".into(),
+            }));
         }
+
+        let snapshot = self.snapshot.get_clone();
 
         let entries = snapshot
             .items

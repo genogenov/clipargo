@@ -14,11 +14,14 @@ use clipleaf_ipc::{
     client::{Client, error::ClientError},
     protocol::{
         self,
-        v1::models::{Formats, ListReply, Paste, Restore, Selection},
+        v1::models::{Formats, Paste, Restore, Selection},
     },
 };
 
-use crate::pubsub::{self, Pub, Sub};
+use crate::{
+    history_item::HistoryItem,
+    pubsub::{self, Pub, Sub},
+};
 
 pub enum ClientCommand {
     SetVisible,
@@ -28,10 +31,19 @@ pub enum ClientCommand {
 }
 
 pub enum ClientEvent {
-    Connected { connection_id: u64, daemon: Option<String> },
+    Connected {
+        connection_id: u64,
+        daemon: Option<String>,
+    },
     Disconnected,
-    List { connection_id: u64, list: ListReply },
-    Restored { is_successful: bool },
+    List {
+        connection_id: u64,
+        items: Vec<HistoryItem>,
+        total: u64,
+    },
+    Restored {
+        is_successful: bool,
+    },
 }
 
 pub struct DaemonClient {
@@ -142,7 +154,11 @@ impl DaemonClient {
         })?;
 
         sender
-            .publish(ClientEvent::List { connection_id, list: reply })
+            .publish(ClientEvent::List {
+                connection_id,
+                items: reply.entries.into_iter().map(HistoryItem::with_search_text).collect(),
+                total: reply.total,
+            })
             .map_err(ClientError::Io)?;
 
         Self::handle_client_events(client)?;

@@ -8,7 +8,9 @@ use std::{env, ffi::OsString, io, path::PathBuf};
 
 pub mod client;
 pub mod frame;
+pub mod preview;
 pub mod protocol;
+pub mod search;
 
 pub const RELATIVE_SOCKET_PATH: &str = "clipleaf/daemon.sock";
 

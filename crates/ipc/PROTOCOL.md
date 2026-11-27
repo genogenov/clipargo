@@ -200,7 +200,12 @@ ListReply { entries: [EntrySummary], total: u64 }
   entry can be skipped or repeated. For a consistent view, `Subscribe` first and apply events
   on top of the pages.
 - `query`: case-insensitive substring search over the entries' content. Results carry a
-  `score`. With `nil`, the daemon lists everything.
+  `score`. With `nil`, the daemon lists everything. Not implemented yet: the daemon replies
+  `unavailable` to any `query`.
+- Matching: both sides fold case per character as `lower(upper(c))` (Unicode simple case
+  folding: σ/ς/Σ, s/ſ/S, k/K/K-sign match), with no full folding (ß ≠ ss) and no
+  normalization (é ≠ e + U+0301). `clipleaf_ipc::search` is the reference implementation; a
+  client filtering previews locally uses it so its results agree with the daemon's.
 - `thumbs`: include thumbnail image bytes (`thumb.data`). Without it, `thumb` still
   carries the state and dimensions.
 

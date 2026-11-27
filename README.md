@@ -11,6 +11,15 @@ A lightweight, [blazing fast](BENCHMARKS.md), all-in-one clipboard manager for L
 
 Inspired by [wl-clipboard](https://github.com/bugaevc/wl-clipboard).
 
+## What sets it apart
+
+- **Auto-paste that works in Chromium, Electron apps (VS Code) and terminals.** The paste is typed with the compositor's own keymap, so apps that ignore a tool's private keymap still get Ctrl+V, and terminals get Ctrl+Shift+V. It keeps your layout and Caps Lock and NumLock state, works while a non-Latin layout such as Cyrillic is active, and needs no fixed delay: the keys arrive a few milliseconds after the pick.
+- **Standard Wayland protocols only**, no compositor-specific IPC, so it behaves the same on every compositor that has them.
+- **At least as fast as wl-clipboard in every benchmarked copy and paste**, and up to 1.8× faster for small copies and 2.7× for pastes, with zero dependencies ([BENCHMARKS.md](BENCHMARKS.md)).
+- **No process per copy.** The daemon records copies itself instead of `wl-paste --watch` starting a new process for each one, and a slow or stuck app can't stop the recording.
+- **Large copies stay on disk** and are served with `splice`: a 100 MiB entry pastes from the daemon in about 4 ms.
+- **Restores every recorded type of an entry**, so an image, a file list or HTML pastes back as what it was.
+
 ## Roadmap
 
 - [x] `clipleaf-core`: a hand-written Wayland protocol client: wire format, object routing, and file descriptor passing over the Unix socket (`SCM_RIGHTS`)

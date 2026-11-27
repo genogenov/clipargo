@@ -35,11 +35,11 @@ impl AppState {
                 main.set_status(&self.status_text(), false);
                 true
             }
-            ClientEvent::List { connection_id, list } => {
+            ClientEvent::List { connection_id, items, total } => {
                 if self.con_id != connection_id {
                     return false;
                 }
-                main.set_list(list);
+                main.set_list(items, total);
                 true
             }
             ClientEvent::Restored { is_successful } => {

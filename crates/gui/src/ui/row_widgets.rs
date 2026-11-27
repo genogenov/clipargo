@@ -1,12 +1,12 @@
-use std::{borrow::Cow, cell::Ref};
-
-use clipleaf_ipc::protocol::v1::models::{EntrySummary, Kind, ThumbState, TypeSummary};
+use clipleaf_ipc::{
+    preview::{decode_utf8, file_list_lines},
+    protocol::v1::models::{EntrySummary, Kind, ThumbState, TypeSummary},
+};
 use gtk4::{
     gdk::{Paintable, Texture},
     glib, pango,
     prelude::{BoxExt, WidgetExt},
 };
-use percent_encoding::percent_decode;
 use unicode_segmentation::UnicodeSegmentation;
 
 const MAX_TEXT_LINES: i32 = 7;
@@ -67,7 +67,7 @@ impl RowWidgets {
         }
     }
 
-    pub fn fill(&self, entry: &Ref<EntrySummary>) {
+    pub fn fill(&self, entry: &EntrySummary) {
         let Some(preferred_type) = entry.types.first() else {
             self.clear();
             return;
@@ -184,16 +184,12 @@ impl RowWidgets {
 
     fn display_text_files(&self, bytes: &[u8]) -> String {
         let mut names = Vec::new();
-        // +1 for GNOME copy/cut line and +1 so we can see there is more and elipsize.
-        for line in bytes.split(|&b| b == b'\n').take(MAX_TEXT_LINES as usize + 2) {
-            let line = line.strip_suffix(b"\r").unwrap_or(line);
-            if line.is_empty() || line == b"copy" || line == b"cut" || line.starts_with(b"#") {
-                continue;
-            }
-            if !names.is_empty() {
+        // +1 so the cut below sees there is more and adds the ellipsis.
+        for (i, name) in file_list_lines(bytes).take(MAX_TEXT_LINES as usize + 1).enumerate() {
+            if i > 0 {
                 names.push(b'\n');
             }
-            names.extend(percent_decode(line.strip_prefix(b"file://").unwrap_or(line)));
+            names.extend_from_slice(&name);
         }
         limit_max_chars_and_lines(&decode_utf8(&names))
     }
@@ -218,14 +214,6 @@ fn limit_max_chars_and_lines(s: &str) -> String {
         result.push('…');
     }
     result
-}
-
-fn decode_utf8(bytes: &[u8]) -> Cow<'_, str> {
-    match str::from_utf8(bytes) {
-        Ok(s) => Cow::Borrowed(s),
-        Err(e) if e.error_len().is_none() => Cow::Borrowed(str::from_utf8(&bytes[..e.valid_up_to()]).unwrap_or_default()),
-        Err(_) => String::from_utf8_lossy(bytes),
-    }
 }
 
 const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
@@ -254,8 +242,6 @@ fn get_unit_size(size: u64) -> (&'static str, String) {
 
 #[cfg(test)]
 mod tests {
-    use std::borrow::Cow;
-
     use super::*;
 
     #[test]
@@ -296,15 +282,5 @@ mod tests {
         assert_eq!(limit_max_chars_and_lines("\0start"), "\u{fffd}start");
         assert_eq!(limit_max_chars_and_lines("end\0"), "end\u{fffd}");
         assert!(!limit_max_chars_and_lines(&"x\0".repeat(MAX_TEXT_CHARS)).contains('\0'));
-    }
-
-    #[test]
-    fn a_head_cut_mid_character_drops_the_half_and_invalid_bytes_are_replaced() {
-        assert!(matches!(decode_utf8("ok ✓".as_bytes()), Cow::Borrowed("ok ✓")));
-        // The 5 KiB head ended inside "✓" (3 bytes): only the whole characters before it.
-        let cut = &"ok ✓".as_bytes()[..4];
-        assert_eq!(decode_utf8(cut), "ok ");
-        // Not UTF-8 in the middle: shown with U+FFFD, the rest kept.
-        assert_eq!(decode_utf8(b"a\xffb"), "a\u{fffd}b");
     }
 }
