@@ -8,11 +8,14 @@ use std::{
 
 use clipleaf_core::{
     ffi::poll::{PollEvents, PollFd, poll},
-    log_error,
+    log_debug, log_error,
 };
 use clipleaf_ipc::{
     client::{Client, error::ClientError},
-    protocol::{self, v1::models::ListReply},
+    protocol::{
+        self,
+        v1::models::{Formats, ListReply, Restore, Selection},
+    },
 };
 
 use crate::pubsub::{self, Pub, Sub};
@@ -20,12 +23,14 @@ use crate::pubsub::{self, Pub, Sub};
 pub enum ClientCommand {
     SetVisible,
     SetHidden,
+    Restore { id: u64 },
 }
 
 pub enum ClientEvent {
     Connected { connection_id: u64, daemon: Option<String> },
     Disconnected,
     List { connection_id: u64, list: ListReply },
+    Restored { is_successful: bool },
 }
 
 pub struct DaemonClient {
@@ -188,17 +193,57 @@ impl DaemonClient {
         sender: &Pub<ClientEvent>,
     ) -> Result<(), ClientError> {
         let mut shown = false;
+        let mut relist = false;
+        let mut res = Ok(());
         cmd_receiver.recv_all(|c| match c {
             ClientCommand::SetVisible => {
                 *visible = true;
                 shown = true;
             }
             ClientCommand::SetHidden => *visible = false,
+            ClientCommand::Restore { id } => {
+                if res.is_ok() {
+                    res = Self::restore(client, id, sender).map(|failed| relist |= failed);
+                }
+            }
         });
+        res?;
         match client {
-            Some(c) if shown && *visible => Self::on_visible(c, connection_id, sender),
+            Some(c) if (shown || relist) && *visible => Self::on_visible(c, connection_id, sender),
             _ => Ok(()),
         }
+    }
+
+    /// Returns true when the daemon rejected the restore, so the shown list is refreshed.
+    fn restore(client: &mut Option<&mut Client>, id: u64, sender: &Pub<ClientEvent>) -> Result<bool, ClientError> {
+        let (restore_successful, failed) = match client {
+            Some(c) => {
+                let req = Restore {
+                    id,
+                    selection: Selection::Clipboard,
+                    formats: Formats::All,
+                    mime: None,
+                };
+                match c.call(&req) {
+                    Ok(_) => (true, false),
+                    Err(ClientError::ResponseError(e)) => {
+                        log_error!("Restore of entry {id} failed: {e}");
+                        (false, true)
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            None => {
+                log_debug!("Dropping restore of entry {id}: not connected");
+                (false, false)
+            }
+        };
+        sender
+            .publish(ClientEvent::Restored {
+                is_successful: restore_successful,
+            })
+            .map_err(ClientError::Io)?;
+        Ok(failed)
     }
 }
 

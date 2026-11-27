@@ -7,8 +7,9 @@ use gtk4::{
     glib::{
         self,
         object::{Cast, CastNone},
+        variant::ToVariant,
     },
-    prelude::{BoxExt, ListItemExt, RootExt, WidgetExt},
+    prelude::{BoxExt, EventControllerExt, GestureSingleExt, ListItemExt, RootExt, WidgetExt},
 };
 
 use crate::ui::row_widgets::RowWidgets;
@@ -35,10 +36,31 @@ impl ItemList {
             .css_classes(["clipleaf-item-list"])
             .build();
 
+        // GTK's own single click activation also selects rows on hover, so a click activates here instead.
+        // The row's own gesture handles the release first and selects the clicked row.
+        let click = gtk4::GestureClick::new();
+        click.set_button(gtk4::gdk::BUTTON_PRIMARY);
+        click.connect_released(|g, n_press, x, y| {
+            let Some(list_view) = g.widget().and_downcast::<ListView>() else {
+                return;
+            };
+
+            // Check if we are clicking an actual list view item.
+            // Prevents a click on a non-item area from selecting the last selected row.
+            if n_press != 1 || !list_view.pick(x, y, gtk4::PickFlags::DEFAULT).is_some_and(|w| w.is_ancestor(&list_view)) {
+                return;
+            }
+            if let Some(selection) = list_view.model().and_downcast::<SingleSelection>() {
+                let _ = list_view.activate_action("list.activate-item", Some(&selection.selected().to_variant()));
+            }
+        });
+        list_view.add_controller(click);
+
         factory.connect_setup(|_, obj| {
             let Some(list_item) = obj.downcast_ref::<gtk4::ListItem>() else { return };
             let row = RowWidgets::new();
             list_item.set_child(Some(&row.root));
+
             list_item.connect_item_notify(move |list_item| match list_item.item() {
                 Some(obj) => {
                     let Some(boxed) = obj.downcast_ref::<glib::BoxedAnyObject>() else {
@@ -121,6 +143,15 @@ impl ItemList {
             self.show_empty(false);
             self.list_view.scroll_to(0, ListScrollFlags::FOCUS | ListScrollFlags::SELECT, None);
         }
+    }
+
+    pub fn connect_activate(&self, f: impl Fn(u64) + 'static) {
+        let items = self.item_list.clone();
+        self.list_view.connect_activate(move |_, pos| {
+            if let Some(boxed) = items.item(pos).and_downcast::<glib::BoxedAnyObject>() {
+                f(boxed.borrow::<EntrySummary>().id);
+            }
+        });
     }
 
     pub fn focus(&self) {

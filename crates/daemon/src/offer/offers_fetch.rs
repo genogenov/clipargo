@@ -8,7 +8,7 @@ use std::{
         Arc,
         mpsc::{self, Sender},
     },
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 use clipleaf_core::{
@@ -23,6 +23,7 @@ use clipleaf_core::{
 use crate::{
     index::IndexMsg,
     jobs::{JobData, JobId, JobList, JobOutcome},
+    now_ms,
     storage::{EntryBuilder, PayloadWriter},
 };
 
@@ -66,10 +67,7 @@ impl FetchJobDispatcher {
 
         let entry = EntryBuilder::new(id_seq, self.payloads_dir.clone());
 
-        let now_ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX)) // saturate instead of wrapping
-            .unwrap_or(0);
+        let now_ms = now_ms();
 
         let tx = self.index_tx.clone();
         let max_idle = self.idle_timeout;

@@ -1,17 +1,20 @@
 use std::io;
 
 use clipleaf_core::{
-    ContentKind,
+    ContentKind, log_error,
     mime_types::{GNOME_COPIED_FILES, KDE_CUT_MARKER},
 };
 use clipleaf_ipc::protocol::{
     handshake::{ErrorCode, ErrorReply, Hello, HelloReply},
-    v1::models::{EntrySummary, FileOp, Kind, List, ListReply, Thumb, TypeSummary},
+    v1::models::{EntrySummary, FileOp, Kind, List, ListReply, Restore, Selection, Thumb, TypeSummary},
 };
 
 use crate::{
     index::{Item, SnapshotHandle},
-    ipc::message_handler::{ReplyWaitHandle, RequestMessageHandler},
+    ipc::{
+        ipc_requests::{IpcRequest, IpcRequestSender},
+        message_handler::{ReplyWaitHandle, RequestMessageHandler},
+    },
     storage::{Data, TypeMeta},
 };
 
@@ -21,11 +24,12 @@ const SERVER_STRING: &str = concat!("clipleafd ", env!("CARGO_PKG_VERSION"));
 #[derive(Clone)]
 pub struct HandlerV1 {
     snapshot: SnapshotHandle,
+    request_sender: IpcRequestSender,
 }
 
 impl HandlerV1 {
-    pub fn new(snapshot: SnapshotHandle) -> Self {
-        Self { snapshot }
+    pub fn new(snapshot: SnapshotHandle, request_sender: IpcRequestSender) -> Self {
+        Self { snapshot, request_sender }
     }
 }
 
@@ -63,6 +67,23 @@ impl RequestMessageHandler for HandlerV1 {
             entries: entries.collect(),
             total: snapshot.items.len() as u64,
         }))
+    }
+
+    fn restore(&mut self, req: Restore, reply: ReplyWaitHandle<Restore>) -> io::Result<()> {
+        if req.selection != Selection::Clipboard {
+            return reply.set_reply(Err(ErrorReply {
+                code: ErrorCode::BadRequest,
+                message: "primary selection not supported".into(),
+            }));
+        }
+
+        // TODO: add support for a specific type restore
+        // The Wayland thread replies after the restore and the index Touch
+        // On a send error the dropped handle replies with Error "internal".
+        if let Err(e) = self.request_sender.send(IpcRequest::Restore { id: req.id, reply }) {
+            log_error!("Failed to queue restore of entry {}: {e}", req.id);
+        }
+        Ok(())
     }
 }
 

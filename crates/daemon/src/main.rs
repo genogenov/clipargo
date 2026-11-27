@@ -12,7 +12,7 @@ use std::{
     os::fd::AsFd,
     process::ExitCode,
     sync::{Arc, mpsc::Sender},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use clipleaf_core::{
@@ -20,10 +20,18 @@ use clipleaf_core::{
     ffi::poll::{PollEvents, PollFd, poll},
     init_logging, log_debug, log_error, log_info, pick_fetch_mimes,
 };
+use clipleaf_ipc::protocol::{
+    handshake::{ErrorCode, ErrorReply},
+    v1::models::Restore,
+};
 
 use crate::{
-    index::SnapshotHandle,
-    ipc::server::IpcServer,
+    index::{IndexMsg, SnapshotHandle},
+    ipc::{
+        ipc_requests::{IpcRequest, IpcRequestQueue, ipc_request_channel},
+        message_handler::ReplyWaitHandle,
+        server::IpcServer,
+    },
     jobs::{JobData, JobId, JobList, JobOutcome, JobResult},
     offer::{
         DataOwner, MAX_FETCHED_TYPES, MAX_PENDING_SERVES, RESTORE_ON_CLEAR, RESTORE_ON_START, TRACK_PRIMARY_SELECTION,
@@ -47,6 +55,8 @@ struct Daemon {
     session: WlSessionManager,
     jobs: JobList,
     snapshot: SnapshotHandle,
+    index_tx: Sender<IndexMsg>,
+    ipc_requests: IpcRequestQueue,
     fetch_dispatcher: FetchJobDispatcher,
     pending_main_fetch: Option<JobId>,
     pending_primary_fetch: Option<JobId>,
@@ -96,7 +106,8 @@ impl Daemon {
         let jobs = JobList::new()?;
         let payloads_dir = store.payloads_dir();
 
-        match server.start(snapshot.clone()) {
+        let (ipc_tx, ipc_requests) = ipc_request_channel()?;
+        match server.start(snapshot.clone(), ipc_tx) {
             Ok(s) => s,
             Err(err) => {
                 return Err(io::Error::new(err.kind(), format!("Failed to start IPC server: {}", err)));
@@ -110,7 +121,9 @@ impl Daemon {
             serve_queue,
             session,
             snapshot,
-            fetch_dispatcher: FetchJobDispatcher::new(payloads_dir, index_tx, FETCH_IDLE_TIMEOUT),
+            fetch_dispatcher: FetchJobDispatcher::new(payloads_dir, index_tx.clone(), FETCH_IDLE_TIMEOUT),
+            index_tx,
+            ipc_requests,
             pending_main_fetch: None,
             pending_main_restore: None,
             pending_primary_fetch: None,
@@ -178,6 +191,50 @@ impl Daemon {
         }
     }
 
+    fn handle_ipc_requests(&mut self) -> io::Result<()> {
+        self.ipc_requests.reset_wait_event()?;
+        while let Some(req) = self.ipc_requests.try_next() {
+            match req {
+                IpcRequest::Restore { id, reply } => self.restore_entry(id, reply),
+            }
+        }
+        Ok(())
+    }
+
+    /// Explicit restore (IPC): own the clipboard with entry "id", then hand the reply to the index,
+    /// which sends it after publishing the Touch.
+    fn restore_entry(&mut self, id: u64, reply: ReplyWaitHandle<Restore>) {
+        let entry = self.snapshot.get_clone().items.iter().find(|i| i.entry.id == id).map(|i| i.entry.clone());
+        let Some(entry) = entry else {
+            let _ = reply.signal_reply(Err(ErrorReply {
+                code: ErrorCode::NotFound,
+                message: format!("entry {id} not found"),
+            }));
+            return;
+        };
+
+        // the user's pick wins over a pending restore-on-clear.
+        self.pending_main_restore = None;
+        if let Err(e) = self.data_owner.restore(&mut self.session, entry, false) {
+            log_error!("Failed to restore entry {id}: {e}");
+            let _ = reply.signal_reply(Err(ErrorReply {
+                code: ErrorCode::Internal,
+                message: format!("restore failed: {e}"),
+            }));
+            return;
+        }
+
+        if let Err(e) = self.index_tx.send(IndexMsg::Touch {
+            id,
+            seq: self.seq_counter,
+            time_ms: now_ms(),
+            reply,
+        }) {
+            log_error!("Failed sending touch message to index: {e}");
+        }
+        self.seq_counter += 1;
+    }
+
     fn restore_selection_with_latest(&mut self, is_primary: bool) {
         if let Some(item) = self.snapshot.get_clone().items.first()
             && let Err(e) = self.data_owner.restore(&mut self.session, item.entry.clone(), is_primary)
@@ -197,6 +254,13 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
 }
 
 fn init_wal(store: &FsDataStore, seq_counter: &mut u64) -> io::Result<(Sender<LogMsg>, Restored)> {
@@ -221,13 +285,14 @@ fn run() -> io::Result<()> {
             } else {
                 PollEvents::EMPTY
             };
-        let (wl_events, job_events) = {
+        let (wl_events, job_events, ipc_events) = {
             let mut fds = [
                 PollFd::new(daemon.session.as_fd(), events),
                 PollFd::new(daemon.jobs.as_fd(), PollEvents::IN),
+                PollFd::new(daemon.ipc_requests.as_fd(), PollEvents::IN),
             ];
             poll(&mut fds, None)?;
-            (fds[0].revents(), fds[1].revents())
+            (fds[0].revents(), fds[1].revents(), fds[2].revents())
         }; // borrow ends before the drain
         if wl_events.has_any(PollEvents::NVAL) {
             return Err(Error::other("wayland socket not open"));
@@ -235,6 +300,9 @@ fn run() -> io::Result<()> {
 
         if job_events.has_any(PollEvents::NVAL) {
             return Err(Error::other("job bell not open"));
+        }
+        if ipc_events.has_any(PollEvents::NVAL) {
+            return Err(Error::other("ipc request efd not open"));
         }
         if job_events.has_any(PollEvents::IN) {
             daemon.jobs.reset_wait_event()?;
@@ -304,6 +372,10 @@ fn run() -> io::Result<()> {
         if primary_changed {
             daemon.handle_selection_changed(first_primary_selection_event, true);
             first_primary_selection_event = false;
+        }
+
+        if ipc_events.has_any(PollEvents::IN) {
+            daemon.handle_ipc_requests()?;
         }
     }
 }

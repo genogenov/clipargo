@@ -38,7 +38,7 @@ Inspired by [wl-clipboard](https://github.com/bugaevc/wl-clipboard).
   - [x] Daemon connection status, reconnecting on its own
   - [x] Style overrides in your own `style.css`
   - [x] History list with text previews, image thumbnails and file lists
-  - [ ] Restore the picked entry
+  - [x] Restore the picked entry with Enter or a click
   - [ ] Paste into the focused app after picking
   - [ ] Search
   - [ ] Live updates while open

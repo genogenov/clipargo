@@ -11,9 +11,14 @@ use std::{
 };
 
 use clipleaf_core::{ContentKind, log_debug, log_error, log_warn};
+use clipleaf_ipc::protocol::{
+    handshake::{ErrorCode, ErrorReply},
+    v1::models::{Restore, RestoreReply},
+};
 
 use crate::{
     image::{ImageJob, ImageSource},
+    ipc::message_handler::ReplyWaitHandle,
     storage::{
         Data, Entry, TypeMeta,
         wal::log::{LogMsg, Restored},
@@ -32,6 +37,12 @@ pub enum IndexMsg {
         id: u64,
         type_index: u32,
         meta: TypeMeta,
+    },
+    Touch {
+        id: u64,
+        seq: u64,
+        time_ms: u64,
+        reply: ReplyWaitHandle<Restore>,
     },
 }
 
@@ -88,39 +99,33 @@ impl Index {
                     done_signal,
                 } => self.insert(seq, time_ms, entry, done_signal),
                 IndexMsg::SetThumb { id, type_index, meta } => self.set_thumb(id, type_index, meta),
+                IndexMsg::Touch { id, seq, time_ms, reply } => {
+                    let res = match self.touch(id, seq, time_ms) {
+                        true => Ok(RestoreReply {}),
+                        // evicted between the Wayland thread's lookup and here; the restore itself already happened.
+                        false => Err(ErrorReply {
+                            code: ErrorCode::NotFound,
+                            message: format!("entry {id} not found"),
+                        }),
+                    };
+                    if let Err(e) = reply.signal_reply(res) {
+                        log_debug!("Could not send restore reply for entry {id}: {e}");
+                    }
+                }
             }
         }
     }
 
     fn insert(&mut self, seq: u64, time_ms: u64, mut entry: Entry, done_signal: SyncSender<()>) {
-        let mut items = self.current.items.clone();
-        if let Some(id) = self.by_key.get(&entry.key) {
+        if let Some(&id) = self.by_key.get(&entry.key) {
             // duplicate - move to front and drop the msg.
-            if let Some(i) = items.iter().rposition(|x| x.entry.id == *id) {
-                let mut item = items.remove(i);
-                item.seq = max(item.seq, seq);
-                item.time_ms = max(item.time_ms, time_ms);
-                // log_debug!(
-                //     "Copy matches entry {} - moved to top. Skipping entry item {:?}",
-                //     id,
-                //     item
-                // );
-                if let Err(e) = self.log_sender.send(LogMsg::Touch {
-                    id: item.entry.id,
-                    seq: item.seq,
-                    time_ms: item.time_ms,
-                }) {
-                    log_error!("Failed sending touch message to WAL: {e}");
-                }
-                items.insert(items.partition_point(|i| i.seq > item.seq), item);
-                log_debug!("Total entries {:?}.", items.len());
-                self.publish(items);
+            if self.touch(id, seq, time_ms) {
                 return;
-            } else {
-                log_error!("Could not find id {id} in entries for duplicate - this is a bug. Inserting entry as new.")
             }
+            log_error!("Could not find id {id} in entries for duplicate - this is a bug. Inserting entry as new.")
         }
 
+        let mut items = self.current.items.clone();
         entry.commit();
         self.by_key.insert(entry.key, entry.id);
         let item = Item {
@@ -165,6 +170,28 @@ impl Index {
             self.img_queue.push(imgjob);
         }
         let _ = done_signal.try_send(());
+    }
+
+    fn touch(&mut self, id: u64, seq: u64, time_ms: u64) -> bool {
+        let Some(i) = self.current.items.iter().rposition(|x| x.entry.id == id) else {
+            return false;
+        };
+
+        let mut items = self.current.items.clone();
+        let mut item = items.remove(i);
+        item.seq = max(item.seq, seq);
+        item.time_ms = max(item.time_ms, time_ms);
+        if let Err(e) = self.log_sender.send(LogMsg::Touch {
+            id: item.entry.id,
+            seq: item.seq,
+            time_ms: item.time_ms,
+        }) {
+            log_error!("Failed sending touch message to WAL: {e}");
+        }
+        items.insert(items.partition_point(|i| i.seq > item.seq), item);
+        log_debug!("Total entries {:?}.", items.len());
+        self.publish(items);
+        true
     }
 
     fn image_jobs<'a>(&'a self, entry: &'a Entry) -> impl Iterator<Item = ImageJob> + 'a {

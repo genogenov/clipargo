@@ -42,6 +42,10 @@ impl AppState {
                 main.set_list(list);
                 true
             }
+            ClientEvent::Restored { is_successful } => {
+                main.on_restored(is_successful);
+                true
+            }
         }
     }
     pub fn status_text(&self) -> String {

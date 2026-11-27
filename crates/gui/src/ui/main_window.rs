@@ -22,6 +22,7 @@ pub struct MainWindow {
     status_tooltip: gtk4::Label,
     item_list: ItemList,
     offline_label: gtk4::Label,
+    restore_pending: Cell<bool>,
 }
 
 impl MainWindow {
@@ -71,7 +72,11 @@ impl MainWindow {
             status_tooltip,
             item_list,
             offline_label,
+            restore_pending: Cell::new(false),
         });
+
+        let p = main.clone();
+        main.item_list.connect_activate(move |id| p.restore(id));
 
         let keys = gtk4::EventControllerKey::new();
         let p = main.clone();
@@ -110,6 +115,7 @@ impl MainWindow {
         self.item_list.root.set_visible(is_connected);
         self.offline_label.set_visible(!is_connected);
         if !is_connected {
+            self.restore_pending.set(false);
             self.offline_label.set_label(text);
             self.win.set_focus(None::<&gtk4::Widget>);
         }
@@ -117,6 +123,23 @@ impl MainWindow {
 
     pub fn set_list(&self, list: ListReply) {
         self.item_list.set_list(list);
+    }
+
+    pub fn on_restored(&self, restore_successful: bool) {
+        self.restore_pending.set(false);
+        if restore_successful {
+            self.hide();
+        }
+    }
+
+    fn restore(&self, id: u64) {
+        if self.restore_pending.get() {
+            return;
+        }
+        let cmd = ClientCommand::Restore { id };
+        if self.client_sender.try_publish(cmd).is_ok() {
+            self.restore_pending.set(true);
+        }
     }
 
     pub fn warmup(self: &Rc<Self>) {

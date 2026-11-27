@@ -24,7 +24,7 @@ use clipleaf_ipc::{
         error::ProtocolError,
         handshake::{ErrorCode, ErrorReply, Hello},
         header::{Header, MAX_FRAME_LEN, MAX_REQUEST_LEN, MessageType, RequestType},
-        v1::models::List,
+        v1::models::{List, Restore},
     },
 };
 
@@ -395,7 +395,30 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
 
                 Ok(())
             }
-            RequestType::Restore => todo!(),
+            RequestType::Restore => {
+                if *state != State::Ready {
+                    Self::write_error(
+                        out_buf,
+                        req.0.req_id,
+                        ErrorCode::BadRequest,
+                        "Restore command can only be sent after handshake.".to_string(),
+                    )?;
+                    return Ok(());
+                }
+                let Ok(msg) = decode_body::<Restore>(req.1) else {
+                    Self::write_error(
+                        out_buf,
+                        req.0.req_id,
+                        ErrorCode::BadRequest,
+                        "Invalid or malformed Restore command.".to_string(),
+                    )?;
+                    return Ok(());
+                };
+
+                handler.restore(msg, sink.handle(req.0.req_id))?;
+
+                Ok(())
+            }
             RequestType::Pin => todo!(),
             RequestType::Delete => todo!(),
             RequestType::Clear => todo!(),
