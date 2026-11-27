@@ -1,34 +1,54 @@
-use std::{cell::Ref, collections::HashMap};
+use std::{
+    cell::{Cell, Ref, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
+
+use clipleaf_ipc::search::{MatchMode, Query, QueryChange};
 
 use gtk4::{
-    ListScrollFlags, ListView, ScrolledWindow, SignalListItemFactory, SingleSelection,
+    CustomFilter, FilterChange, FilterListModel, ListScrollFlags, ListView, ScrolledWindow, SignalListItemFactory, SingleSelection,
     gio::{self, prelude::ListModelExt},
     glib::{
         self,
         object::{Cast, CastNone},
         variant::ToVariant,
     },
-    prelude::{BoxExt, EventControllerExt, GestureSingleExt, ListItemExt, RootExt, WidgetExt},
+    prelude::{BoxExt, EventControllerExt, FilterExt, GestureSingleExt, ListItemExt, RootExt, WidgetExt},
 };
 
 use crate::{history_item::HistoryItem, ui::row_widgets::RowWidgets};
 
+// TODO: replace with the match mode setting
+const MATCH_MODE: MatchMode = MatchMode::Literal;
+
 pub struct ItemList {
     item_list: gio::ListStore,
+    query: Rc<RefCell<Query>>,
+    filter: CustomFilter,
+    total: Cell<u64>,
+    selection: SingleSelection,
     list_window: ScrolledWindow,
     empty_label: gtk4::Label,
     list_view: ListView,
     count_label: gtk4::Label,
     pub root: gtk4::Box,
-    _selection: SingleSelection,
     _factory: SignalListItemFactory,
 }
 
 impl ItemList {
     pub fn new() -> Self {
         let item_list = gio::ListStore::new::<glib::BoxedAnyObject>();
+        let query = Rc::new(RefCell::new(Query::default()));
+        let q = query.clone();
+        let filter = CustomFilter::new(move |obj| {
+            obj.downcast_ref::<glib::BoxedAnyObject>()
+                .is_some_and(|boxed| q.borrow().matches(&history_item(boxed).search))
+        });
+        // Not incremental: GTK would filter in idle callbacks, a frame or more after the key.
+        let filtered = FilterListModel::new(Some(item_list.clone()), Some(filter.clone()));
         let factory = SignalListItemFactory::new();
-        let selection = SingleSelection::new(Some(item_list.clone()));
+        let selection = SingleSelection::new(Some(filtered));
         let list_view = ListView::builder()
             .model(&selection)
             .factory(&factory)
@@ -105,9 +125,12 @@ impl ItemList {
 
         Self {
             item_list,
+            query,
+            filter,
+            total: Cell::new(0),
+            selection,
             list_window,
             list_view,
-            _selection: selection,
             _factory: factory,
             empty_label,
             root,
@@ -130,20 +153,32 @@ impl ItemList {
                 _ => glib::BoxedAnyObject::new(new),
             })
             .collect();
+        self.total.set(total);
+        // The filter runs on the new items within the splice; the query is kept.
         self.item_list.splice(0, self.item_list.n_items(), &objs);
-        if objs.is_empty() {
-            self.show_empty(true);
-        } else {
-            self.count_label.set_label(&format!("{} items", total));
-            self.show_empty(false);
-            self.list_view.scroll_to(0, ListScrollFlags::FOCUS | ListScrollFlags::SELECT, None);
-        }
+        // While a query is typed, the search entry keeps the focus.
+        let searching = !self.query.borrow().is_empty();
+        self.show_results(!searching);
+    }
+
+    pub fn set_query(&self, text: &str) {
+        let query = Query::new(text, MATCH_MODE);
+        let change = query.change_from(&self.query.borrow());
+        self.query.replace(query);
+        let change = match change {
+            QueryChange::Same => return,
+            QueryChange::Narrower => FilterChange::MoreStrict,
+            QueryChange::Wider => FilterChange::LessStrict,
+            QueryChange::Different => FilterChange::Different,
+        };
+        self.filter.changed(change);
+        self.show_results(false);
     }
 
     pub fn connect_activate(&self, f: impl Fn(u64) + 'static) {
-        let items = self.item_list.clone();
+        let shown = self.selection.clone();
         self.list_view.connect_activate(move |_, pos| {
-            if let Some(boxed) = items.item(pos).and_downcast::<glib::BoxedAnyObject>() {
+            if let Some(boxed) = shown.item(pos).and_downcast::<glib::BoxedAnyObject>() {
                 f(history_item(&boxed).summary.id);
             }
         });
@@ -155,14 +190,29 @@ impl ItemList {
         }
     }
 
-    fn show_empty(&self, empty: bool) {
+    /// Selects the newest shown entry and updates the labels. `focus_list` moves the keyboard focus
+    /// to the list, or off it when nothing is shown.
+    fn show_results(&self, focus_list: bool) {
+        let (shown, loaded) = (self.selection.n_items(), self.item_list.n_items());
+        let empty = shown == 0;
         self.list_window.set_visible(!empty);
         self.count_label.set_visible(!empty);
         self.empty_label.set_visible(empty);
-        if empty && let Some(root) = self.root.root() {
+        self.empty_label.set_label(if loaded == 0 { "No history yet" } else { "No matches" });
+        if self.query.borrow().is_empty() {
+            self.count_label.set_label(&format!("{} items", self.total.get()));
+        } else {
+            self.count_label.set_label(&format!("{shown} of {loaded}"));
+        }
+        if !empty {
+            let flags = if focus_list {
+                ListScrollFlags::FOCUS | ListScrollFlags::SELECT
+            } else {
+                ListScrollFlags::SELECT
+            };
+            self.list_view.scroll_to(0, flags, None);
+        } else if focus_list && let Some(root) = self.root.root() {
             root.set_focus(None::<&gtk4::Widget>);
-        } else if !empty {
-            self.focus();
         }
     }
 }

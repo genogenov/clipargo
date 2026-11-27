@@ -19,6 +19,14 @@ pub enum MatchMode {
     AllWords,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueryChange {
+    Same,
+    Narrower,
+    Wider,
+    Different,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Query {
     folded: String,
@@ -36,6 +44,22 @@ impl Query {
         match self.mode {
             MatchMode::Literal => self.folded.is_empty(),
             MatchMode::AllWords => self.folded.split_whitespace().next().is_none(),
+        }
+    }
+
+    /// A query that contains the previous one matches a subset of its entries. In `AllWords` mode
+    /// too: words hold no whitespace, so every previous word lies inside one of the new words.
+    pub fn change_from(&self, previous: &Query) -> QueryChange {
+        if self.mode != previous.mode {
+            QueryChange::Different
+        } else if self.folded == previous.folded {
+            QueryChange::Same
+        } else if self.folded.contains(previous.folded.as_str()) {
+            QueryChange::Narrower
+        } else if previous.folded.contains(self.folded.as_str()) {
+            QueryChange::Wider
+        } else {
+            QueryChange::Different
         }
     }
 

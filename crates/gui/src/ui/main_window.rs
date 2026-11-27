@@ -9,7 +9,7 @@ use gtk4::{
     },
     gio::{self, prelude::ApplicationExtManual},
     glib::{self, object::ObjectExt},
-    prelude::{BoxExt, GestureSingleExt, GtkWindowExt, NativeExt, WidgetExt},
+    prelude::{BoxExt, EditableExt, GestureSingleExt, GtkWindowExt, NativeExt, WidgetExt},
 };
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
@@ -46,8 +46,14 @@ impl MainWindow {
         win.add_css_class("clipleaf-backdrop");
 
         let (status, status_tooltip) = build_status_elements();
-        let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+        let search_entry = gtk4::SearchEntry::builder()
+            .placeholder_text("Search")
+            .hexpand(true)
+            .css_classes(["clipleaf-search-entry"])
+            .build();
+        let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         header.add_css_class("clipleaf-header");
+        header.append(&search_entry);
         header.append(&status);
 
         let card = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
@@ -83,6 +89,13 @@ impl MainWindow {
 
         let p = main.clone();
         main.item_list.connect_activate(move |id| p.restore(id));
+
+        // `changed`, not `search-changed`: that one always waits for a timeout, even with a 0 delay.
+        let p = main.clone();
+        search_entry.connect_changed(move |entry| p.item_list.set_query(&entry.text()));
+        // The entry handles Escape itself (stop-search), so the window's Escape handler never sees it.
+        let p = main.clone();
+        search_entry.connect_stop_search(move |_| p.hide());
 
         let keys = gtk4::EventControllerKey::new();
         let p = main.clone();
