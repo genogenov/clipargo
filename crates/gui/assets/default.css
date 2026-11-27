@@ -39,6 +39,11 @@ tooltip {
     opacity: 0;
 }
 
+/* Collapsed while the pop-up is hidden: no transition left to play on the next show. */
+.clipleaf-search-entry.instant {
+    transition: none;
+}
+
 /* ---- Connection status ---- */
 
 .clipleaf-connection-status {

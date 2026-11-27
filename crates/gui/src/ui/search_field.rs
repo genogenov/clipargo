@@ -38,6 +38,7 @@ impl SearchField {
         });
         connect_active_changed(&entry, |entry, active| {
             if active {
+                entry.remove_css_class("instant");
                 entry.remove_css_class("collapsed");
             } else {
                 entry.add_css_class("collapsed");
@@ -87,7 +88,11 @@ impl SearchField {
         self.entry.grab_focus();
     }
 
+    /// For the hide: GTK applies style changes on the next frame, which for a hidden window is the
+    /// next show, so an animated collapse would play then. `instant` turns the transition off
+    /// until the field is active again.
     pub fn clear(&self) {
+        self.entry.add_css_class("instant");
         self.entry.set_text("");
     }
 }
