@@ -130,10 +130,11 @@ impl WlForeignToplevelHandle {
                 .ok_or_else(|| invalid("app_id")),
             OUTPUT_ENTER | OUTPUT_LEAVE => reader.u32().map(|_| ForeignToplevelHandleEvent::Other).ok_or_else(|| invalid("output")),
             STATE => {
-                let states = reader.array().filter(|a| a.len() % 4 == 0).ok_or_else(|| invalid("state"))?;
-                let activated = states
-                    .chunks_exact(4)
-                    .any(|s| u32::from_ne_bytes([s[0], s[1], s[2], s[3]]) == STATE_ACTIVATED);
+                let (states, rest) = reader.array().ok_or_else(|| invalid("state"))?.as_chunks::<4>();
+                if !rest.is_empty() {
+                    return Err(invalid("state"));
+                }
+                let activated = states.iter().any(|s| u32::from_ne_bytes(*s) == STATE_ACTIVATED);
                 Ok(ForeignToplevelHandleEvent::State { activated })
             }
             DONE => Ok(ForeignToplevelHandleEvent::Done),

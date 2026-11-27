@@ -71,6 +71,24 @@ pub enum EventSelection {
     Other,
 }
 
+/// The keys a `Paste` asks for. An unknown value is a decode error, never a different key.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Shortcut {
+    CtrlV,
+    CtrlShiftV,
+}
+
+/// The keys a `Paste` sent. A value from a newer daemon decodes as `Other`.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SentShortcut {
+    CtrlV,
+    CtrlShiftV,
+    #[serde(other)]
+    Other,
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Formats {
@@ -228,6 +246,26 @@ pub struct Subscribe {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SubscribeReply {}
 
+/// Types the paste shortcut into the focused app, for whatever the clipboard holds now.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Paste {
+    /// Keyboard layout index the user types in, from the client's own keyboard state. None = 0.
+    pub layout: Option<u32>,
+    #[serde(default)]
+    pub caps_lock: bool,
+    #[serde(default)]
+    pub num_lock: bool,
+    /// None: the daemon picks the shortcut from the focused app.
+    pub shortcut: Option<Shortcut>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PasteReply {
+    /// The focused app the keys went to; None when the compositor doesn't tell.
+    pub app_id: Option<String>,
+    pub shortcut: SentShortcut,
+}
+
 // ---- Events (req_id 0, only after Subscribe) ----
 // Clients treat them as idempotent: Added/Updated = upsert by id, Removed = remove if present.
 
@@ -273,6 +311,8 @@ message! {
     ClearReply => MessageType::Reply(RequestType::Clear);
     Subscribe => MessageType::Request(RequestType::Subscribe);
     SubscribeReply => MessageType::Reply(RequestType::Subscribe);
+    Paste => MessageType::Request(RequestType::Paste);
+    PasteReply => MessageType::Reply(RequestType::Paste);
     Added => MessageType::Event(EventType::Added);
     Updated => MessageType::Event(EventType::Updated);
     Removed => MessageType::Event(EventType::Removed);
@@ -288,4 +328,5 @@ request! {
     Delete => DeleteReply;
     Clear => ClearReply;
     Subscribe => SubscribeReply;
+    Paste => PasteReply;
 }

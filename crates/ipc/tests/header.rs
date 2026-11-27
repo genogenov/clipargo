@@ -2,7 +2,7 @@
 
 use clipleaf_ipc::protocol::header::{EventType, HEADER_LEN, Header, MAX_FRAME_LEN, MAX_REQUEST_LEN, MessageType, RequestType};
 
-const ALL_REQUESTS: [RequestType; 8] = [
+const ALL_REQUESTS: [RequestType; 9] = [
     RequestType::Hello,
     RequestType::Status,
     RequestType::List,
@@ -11,6 +11,7 @@ const ALL_REQUESTS: [RequestType; 8] = [
     RequestType::Delete,
     RequestType::Clear,
     RequestType::Subscribe,
+    RequestType::Paste,
 ];
 
 const ALL_EVENTS: [EventType; 5] = [
@@ -123,10 +124,10 @@ fn unknown_types_are_unknown_and_keep_their_wire_value() {
         (3, 1),
         (3, 255),
         (1, 0),
-        (1, 9),
+        (1, 10),
         (1, 255),
         (2, 0),
-        (2, 9),
+        (2, 10),
         (2, 255),
         (4, 0),
         (4, 6),

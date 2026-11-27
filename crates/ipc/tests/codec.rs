@@ -76,6 +76,7 @@ fn every_message_round_trips() {
         ErrorCode::UnsupportedVersion,
         ErrorCode::Internal,
         ErrorCode::Cancelled,
+        ErrorCode::Unavailable,
         ErrorCode::Generic,
     ] {
         round_trip(

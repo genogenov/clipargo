@@ -67,6 +67,7 @@ The pair `(category, index)` identifies the message. A reply has the same `index
 | `Delete`   | 6 | `01 06` | `02 06` | |
 | `Clear`    | 7 | `01 07` | `02 07` | |
 | `Subscribe`| 8 | `01 08` | `02 08` | |
+| `Paste`    | 9 | `01 09` | `02 09` | Feature `paste`. |
 
 | Event              | index | Frame |
 |--------------------|------:|-------|
@@ -145,7 +146,8 @@ HelloReply { version: u32, features: [string] = [], daemon: string? }
   connection.
 - `features` lists optional extensions. The reply lists the ones both sides will use: those
   the client offered that the daemon also supports.
-  Version 1 defines none.
+  Version 1 defines `paste`: the daemon implements the `Paste` request. Whether a paste is
+  possible right now is answered per request.
 - `daemon` is a free-form string such as `"clipleafd 0.1.0"`, for diagnostics only.
 
 ### Request ids
@@ -211,6 +213,33 @@ RestoreReply {}
 Makes the daemon offer entry `id` as the selection again. `formats` picks what to offer:
 every stored type, text types only, or the one type named in `mime` (required when
 `formats` is `mime`). The entry moves to the top of the history.
+
+### `Paste`
+```
+Paste      { layout: u32?, caps_lock: bool = false, num_lock: bool = false,
+             shortcut: "ctrl_v"|"ctrl_shift_v"? }
+PasteReply { app_id: string?, shortcut: "ctrl_v"|"ctrl_shift_v"|"other" }
+```
+Types the paste shortcut into the focused app, for whatever the clipboard holds now. It does
+not look up an entry: to paste an entry, `Restore` it first, then send `Paste`.
+
+- The keys go to the app that has keyboard focus when they arrive. A client that shows its
+  own window hides it first and waits for the compositor (`wl_display.sync`) before sending.
+- `layout`, `caps_lock`, `num_lock`: the keyboard state the user types in, as the client's
+  own keyboard sees it (layout index = xkb group). The daemon sends them with the keys, so
+  the app stays in the user's layout and lock state afterwards. A client that can't know them
+  leaves them out (layout 0, no locks).
+- `shortcut`: the keys to send. With `nil`, the daemon picks them from the focused app:
+  `ctrl_shift_v` for terminals, `ctrl_v` for everything else, or when the compositor doesn't
+  say which app has focus.
+- The reply means the keys were sent, not that the app pasted; nobody can know that.
+  `app_id` is the focused app the daemon saw (`nil` when the compositor doesn't tell), and
+  `shortcut` the keys it sent.
+- One paste runs at a time. A `Paste` while another one runs gets `unavailable`.
+- Errors: `unavailable` with a reason in `message` (the compositor has no virtual keyboard,
+  the compositor didn't answer, a paste is already running). It applies to this request
+  only: a later `Paste` may succeed. A daemon without the `paste` feature answers
+  `unknown_request`.
 
 ### `Pin`
 ```
@@ -319,4 +348,5 @@ client then sends `List` again and continues from that snapshot.
 | `unsupported_version` | No common protocol version (`req_id` 0; connection closed). |
 | `internal` | The daemon failed (I/O, storage). The request may be retried. |
 | `cancelled` | A newer request replaced this one (for example a newer search). |
+| `unavailable` | The daemon can't do this now; `message` says why. A later request may succeed. |
 | `generic` | Fallback for a code this client doesn't know. |

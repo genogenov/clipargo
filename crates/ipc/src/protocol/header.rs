@@ -13,6 +13,7 @@ pub enum RequestType {
     Delete,
     Clear,
     Subscribe,
+    Paste,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,6 +112,7 @@ const fn make_req_types() -> [Option<RequestType>; u8::MAX as usize + 1] {
     arr[RequestType::Delete as usize] = Some(RequestType::Delete);
     arr[RequestType::Clear as usize] = Some(RequestType::Clear);
     arr[RequestType::Subscribe as usize] = Some(RequestType::Subscribe);
+    arr[RequestType::Paste as usize] = Some(RequestType::Paste);
 
     arr
 }

@@ -46,6 +46,7 @@ pub enum ErrorCode {
     UnsupportedVersion,
     Internal,
     Cancelled,
+    Unavailable,
     #[serde(other)]
     Generic,
 }

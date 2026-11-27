@@ -423,6 +423,7 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
             RequestType::Delete => todo!(),
             RequestType::Clear => todo!(),
             RequestType::Subscribe => todo!(),
+            RequestType::Paste => todo!(),
         }
     }
 }

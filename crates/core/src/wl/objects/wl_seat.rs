@@ -39,8 +39,6 @@ wl_enum! {
     }
 }
 
-pub const CAPABILITY_KEYBOARD: u32 = 2;
-
 pub enum SeatEvent {
     Capabilities { capabilities: u32 },
     Name,
