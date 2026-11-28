@@ -17,7 +17,10 @@ use gtk4::{
     prelude::{BoxExt, EventControllerExt, FilterExt, GestureSingleExt, ListItemExt, WidgetExt},
 };
 
-use crate::{history_item::HistoryItem, ui::row_widgets::RowWidgets};
+use crate::{
+    history_item::HistoryItem,
+    ui::{row_stagger::RowStagger, row_widgets::RowWidgets},
+};
 
 // TODO: replace with the match mode setting
 const MATCH_MODE: MatchMode = MatchMode::Literal;
@@ -26,6 +29,8 @@ pub struct ItemList {
     item_list: gio::ListStore,
     query: Rc<RefCell<Query>>,
     filter: CustomFilter,
+    filtered: FilterListModel,
+    stagger: Rc<RowStagger>,
     total: Cell<u64>,
     selection: SingleSelection,
     list_window: ScrolledWindow,
@@ -48,7 +53,8 @@ impl ItemList {
         // Not incremental: GTK would filter in idle callbacks, a frame or more after the key.
         let filtered = FilterListModel::new(Some(item_list.clone()), Some(filter.clone()));
         let factory = SignalListItemFactory::new();
-        let selection = SingleSelection::new(Some(filtered));
+        let stagger = RowStagger::new(&filtered);
+        let selection = SingleSelection::new(Some(stagger.model().clone()));
         let list_view = ListView::builder()
             .model(&selection)
             .factory(&factory)
@@ -56,6 +62,7 @@ impl ItemList {
             .build();
         // The search entry keeps the keyboard focus: a row can't take it, not even on a click.
         list_view.set_can_focus(false);
+        stagger.attach(&list_view);
 
         // GTK's own single click activation also selects rows on hover, so a click activates here instead.
         // The row's own gesture handles the release first and selects the clicked row.
@@ -129,6 +136,8 @@ impl ItemList {
             item_list,
             query,
             filter,
+            filtered,
+            stagger,
             total: Cell::new(0),
             selection,
             list_window,
@@ -171,6 +180,10 @@ impl ItemList {
             QueryChange::Wider => FilterChange::LessStrict,
             QueryChange::Different => FilterChange::Different,
         };
+        // Before the filter: the slice must already be small when the rows come back.
+        if change != FilterChange::MoreStrict {
+            self.stagger.widen(&self.list_view);
+        }
         self.filter.changed(change);
         self.show_results();
     }
@@ -205,7 +218,8 @@ impl ItemList {
 
     /// Selects the newest shown entry and updates the labels.
     fn show_results(&self) {
-        let (shown, loaded) = (self.selection.n_items(), self.item_list.n_items());
+        // All matches, not only the rows the stagger has let in so far.
+        let (shown, loaded) = (self.filtered.n_items(), self.item_list.n_items());
         let empty = shown == 0;
         self.list_window.set_visible(!empty);
         self.count_label.set_visible(!empty);

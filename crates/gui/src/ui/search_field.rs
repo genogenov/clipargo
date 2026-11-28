@@ -17,7 +17,7 @@ impl SearchField {
     pub fn new() -> Self {
         let entry = gtk4::SearchEntry::builder()
             .placeholder_text("Search")
-            .css_classes(["clipleaf-search-entry", "collapsed"])
+            .css_classes(["clipleaf-search-field", "collapsed"])
             .build();
         // Collapsed while inactive by a negative margin in CSS (animated there), never hidden: a
         // hidden entry loses the focus, and the first key would have to be forwarded to it, past
@@ -33,7 +33,7 @@ impl SearchField {
         entry.connect_realize(|entry| {
             let (_, height, _, _) = entry.measure(gtk4::Orientation::Vertical, -1);
             let css = gtk4::CssProvider::new();
-            css.load_from_string(&format!(".clipleaf-search-entry.collapsed {{ margin-top: -{height}px; }}"));
+            css.load_from_string(&format!(".clipleaf-search-field.collapsed {{ margin-top: -{height}px; }}"));
             gtk4::style_context_add_provider_for_display(&entry.display(), &css, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
         });
         connect_active_changed(&entry, |entry, active| {

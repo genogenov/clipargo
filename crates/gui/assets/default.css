@@ -30,17 +30,17 @@ tooltip {
 
 /* Collapsed: slid up out of its clipping box and faded out. The slide distance (a negative
    margin-top of the entry's height) is measured and added at startup. */
-.clipleaf-search-entry {
+.clipleaf-search-field {
     opacity: 1;
     transition: margin-top 50ms ease-out, opacity 50ms ease-out;
 }
 
-.clipleaf-search-entry.collapsed {
+.clipleaf-search-field.collapsed {
     opacity: 0;
 }
 
 /* Collapsed while the pop-up is hidden: no transition left to play on the next show. */
-.clipleaf-search-entry.instant {
+.clipleaf-search-field.instant {
     transition: none;
 }
 
