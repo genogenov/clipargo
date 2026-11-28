@@ -165,6 +165,8 @@ impl ItemList {
             })
             .collect();
         self.total.set(total);
+        // A list into an empty store (the first show) builds every row: staggered like a widening.
+        self.stagger.widen(&self.list_view);
         // The filter runs on the new items within the splice; the query is kept.
         self.item_list.splice(0, self.item_list.n_items(), &objs);
         self.show_results();

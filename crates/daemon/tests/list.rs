@@ -13,8 +13,11 @@ use std::{
 };
 
 use clipleaf_ipc::{
-    client::Client,
-    protocol::v1::models::{EntrySummary, FileOp, Kind, List, ListReply, ThumbState, TypeSummary},
+    client::{Client, error::ClientError},
+    protocol::{
+        handshake::ErrorCode,
+        v1::models::{EntrySummary, FileOp, Kind, List, ListReply, ThumbState, TypeSummary},
+    },
 };
 use common::{ipc::*, *};
 use image::{ImageFormat, Rgb, RgbImage};
@@ -255,4 +258,24 @@ fn an_image_that_cannot_have_a_thumbnail_is_listed_as_unavailable() {
     });
     let t = reply.entries[0].types[0].thumb.clone().unwrap();
     assert_eq!((t.state, t.format, t.width, t.data), (ThumbState::Unavailable, None, None, None));
+}
+
+#[test]
+fn a_search_query_is_unavailable_and_the_connection_goes_on() {
+    let mut daemon = Daemon::start();
+    let mut client = client(&mut daemon);
+    let id = daemon.copy_new(&[(UTF8, b"needle")]).id;
+
+    let reply = client.call(&List {
+        query: Some("needle".into()),
+        offset: 0,
+        limit: None,
+        thumbs: false,
+    });
+    match reply {
+        Err(ClientError::ResponseError(e)) => assert_eq!(e.code, ErrorCode::Unavailable, "{e:?}"),
+        other => panic!("expected unavailable, got {other:?}"),
+    }
+    // The same connection still lists.
+    assert_eq!(ids(&list_until(&mut client, false, |r| r.total == 1)), [id]);
 }

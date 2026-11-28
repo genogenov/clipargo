@@ -12,7 +12,6 @@
   - Tests and benchmarks: copy-to-recorded time, pastes served by the daemon, memory, compared with cursor-clip
 - GUI `clipleaf-default-gui`
   - Config file for every setting that is hardcoded today, with a checkbox in the pop-up that turns auto-paste on or off and remembers the choice
-  - Search box
   - Live updates while open, daemon status
   - Show the whole history however large it is, not only the newest 100
   - Pin, delete and clear

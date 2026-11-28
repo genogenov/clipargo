@@ -17,7 +17,8 @@ impl SearchField {
     pub fn new() -> Self {
         let entry = gtk4::SearchEntry::builder()
             .placeholder_text("Search")
-            .css_classes(["clipleaf-search-field", "collapsed"])
+            // `instant`: the collapse measured at realize must not animate on the first show.
+            .css_classes(["clipleaf-search-field", "collapsed", "instant"])
             .build();
         // Collapsed while inactive by a negative margin in CSS (animated there), never hidden: a
         // hidden entry loses the focus, and the first key would have to be forwarded to it, past
