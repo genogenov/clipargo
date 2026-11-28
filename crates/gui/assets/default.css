@@ -142,6 +142,27 @@ listview.clipleaf-item-list>row:selected:focus-visible {
     font-size: smaller;
 }
 
+.clipleaf-item-list-footer {
+    border-spacing: 12px;
+}
+
+.clipleaf-paginator {
+    border-spacing: 2px;
+}
+
+.clipleaf-paginator button {
+    min-height: 22px;
+    min-width: 22px;
+    padding: 0 6px;
+    color: #a6adc8;
+    font-size: smaller;
+}
+
+.clipleaf-paginator button.current {
+    background-color: alpha(#89b4fa, 0.18);
+    color: #cdd6f4;
+}
+
 .clipleaf-list-item-thumb {}
 
 .clipleaf-list-item-thumb.pending,

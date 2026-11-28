@@ -39,14 +39,14 @@ pub enum ClientEvent {
         daemon: Option<String>,
     },
     Disconnected,
-    /// the history starts over - pages and changes after this rebuild it
     Reset {
         connection_id: u64,
     },
-    /// the next older entries, after everything published so far
     Page {
         connection_id: u64,
         items: Vec<HistoryItem>,
+        // entries after this page not fetched yet
+        remaining: u64,
     },
     Added {
         connection_id: u64,
@@ -226,6 +226,7 @@ impl DaemonClient {
         self.ev_sender.publish(ClientEvent::Page {
             connection_id: self.connection_id,
             items: reply.entries.into_iter().map(HistoryItem::with_search_text).collect(),
+            remaining: reply.remaining,
         })?;
         Ok(())
     }

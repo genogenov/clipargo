@@ -7,7 +7,7 @@ use std::{
 use clipleaf_ipc::search::{MatchMode, Query, QueryChange};
 
 use gtk4::{
-    CustomFilter, FilterChange, FilterListModel, ListScrollFlags, ListView, ScrolledWindow, SignalListItemFactory, SingleSelection,
+    CustomFilter, FilterChange, FilterListModel, ListScrollFlags, ListView, ScrolledWindow, SignalListItemFactory, SingleSelection, SliceListModel,
     gio::{self, prelude::ListModelExt},
     glib::{
         self,
@@ -19,7 +19,11 @@ use gtk4::{
 
 use crate::{
     history_item::HistoryItem,
-    ui::{row_stagger::RowStagger, row_widgets::RowWidgets},
+    ui::{
+        pages::{PAGE_LEN, Pages},
+        row_stagger::RowStagger,
+        row_widgets::RowWidgets,
+    },
 };
 
 // TODO: replace with the match mode setting
@@ -30,6 +34,9 @@ pub struct ItemList {
     query: Rc<RefCell<Query>>,
     filter: CustomFilter,
     filtered: FilterListModel,
+    item_page_slice: SliceListModel,
+    pages: Pages,
+    footer: gtk4::Box,
     stagger: Rc<RowStagger>,
     // id -> seq of every entry in the store, to find one by binary search
     seqs: RefCell<HashMap<u64, u64>>,
@@ -37,7 +44,6 @@ pub struct ItemList {
     list_window: ScrolledWindow,
     empty_label: gtk4::Label,
     list_view: ListView,
-    count_label: gtk4::Label,
     pub root: gtk4::Box,
     _factory: SignalListItemFactory,
 }
@@ -54,7 +60,8 @@ impl ItemList {
         // Not incremental: GTK would filter in idle callbacks, a frame or more after the key.
         let filtered = FilterListModel::new(Some(item_list.clone()), Some(filter.clone()));
         let factory = SignalListItemFactory::new();
-        let stagger = RowStagger::new(&filtered);
+        let item_page_slice = SliceListModel::new(Some(filtered.clone()), 0, PAGE_LEN);
+        let stagger = RowStagger::new(&item_page_slice);
         let selection = SingleSelection::new(Some(stagger.model().clone()));
         let list_view = ListView::builder()
             .model(&selection)
@@ -108,11 +115,15 @@ impl ItemList {
             .hexpand(true)
             .build();
 
-        let count_label = gtk4::Label::builder()
-            .css_classes(["clipleaf-item-list-count-label"])
+        let pages = Pages::new();
+        let footer = gtk4::Box::builder()
+            .css_classes(["clipleaf-item-list-footer"])
             .valign(gtk4::Align::End)
             .halign(gtk4::Align::Center)
             .build();
+        footer.append(&pages.count_label);
+        footer.append(&pages.paginator.root);
+        pages.paginator.reserve_height(&footer);
 
         let list_window = ScrolledWindow::builder()
             .hscrollbar_policy(gtk4::PolicyType::Never)
@@ -131,13 +142,16 @@ impl ItemList {
 
         root.append(&list_window);
         root.append(&empty_label);
-        root.append(&count_label);
+        root.append(&footer);
 
         Self {
             item_list,
             query,
             filter,
             filtered,
+            item_page_slice,
+            pages,
+            footer,
             stagger,
             seqs: RefCell::default(),
             selection,
@@ -146,20 +160,24 @@ impl ItemList {
             _factory: factory,
             empty_label,
             root,
-            count_label,
         }
     }
 
     pub fn reset(&self) {
         self.seqs.borrow_mut().clear();
+        self.pages.set_unfetched(0);
         self.item_list.remove_all();
+        self.pages.rewind();
+        self.item_page_slice.set_offset(0);
         self.show_results();
     }
 
     /// The next older entries, below everything in the list. The worker drops the changes to
     /// entries a page still has to bring, so none of these is in the list yet.
-    pub fn append_page(&self, items: Vec<HistoryItem>) {
+    pub fn append_page(&self, items: Vec<HistoryItem>, remaining: u64) {
+        self.pages.set_unfetched(remaining);
         if items.is_empty() {
+            self.update_labels();
             return;
         }
         let was_empty = self.item_list.n_items() == 0;
@@ -204,7 +222,7 @@ impl ItemList {
         };
         self.update_labels();
         // stick to the top for a new copy, unless navigated or searching
-        if pos == 0 && on_top && self.query.borrow().is_empty() {
+        if pos == 0 && on_top && self.pages.current() == 0 && self.query.borrow().is_empty() {
             self.list_view.scroll_to(0, ListScrollFlags::SELECT, None);
         }
     }
@@ -213,6 +231,9 @@ impl ItemList {
         let Some(seq) = self.seqs.borrow_mut().remove(&id) else { return };
         if let Some(pos) = self.position_of(id, seq) {
             self.item_list.remove(pos);
+        }
+        if self.pages.clamp(self.filtered.n_items()) {
+            self.item_page_slice.set_offset(self.pages.current_page_start_offset());
         }
         self.update_labels();
     }
@@ -255,11 +276,32 @@ impl ItemList {
             QueryChange::Different => FilterChange::Different,
         };
         // Before the filter: the slice must already be small when the rows come back.
-        if change != FilterChange::MoreStrict {
+        if change != FilterChange::MoreStrict || self.pages.current() != 0 {
             self.stagger.widen(&self.list_view);
         }
+        self.pages.rewind();
+        self.item_page_slice.set_offset(0);
         self.filter.changed(change);
         self.show_results();
+    }
+
+    pub fn connect_page_selected(&self, f: impl Fn(u32) + 'static) {
+        self.pages.paginator.connect_select(f);
+    }
+
+    /// Shows `page`, clamped to the fetched ones, with its top entry selected.
+    pub fn set_page(&self, page: u32) {
+        if !self.pages.go_to(page, self.filtered.n_items()) {
+            return;
+        }
+        // before the offset, as for a query: the slice must already be small when the rows come back
+        self.stagger.widen(&self.list_view);
+        self.item_page_slice.set_offset(self.pages.current_page_start_offset());
+        self.show_results();
+    }
+
+    pub fn turn_page(&self, delta: i32) {
+        self.set_page(self.pages.current().saturating_add_signed(delta));
     }
 
     pub fn connect_activate(&self, f: impl Fn(u64) + 'static) {
@@ -303,14 +345,10 @@ impl ItemList {
         let (shown, loaded) = (self.filtered.n_items(), self.item_list.n_items());
         let empty = shown == 0;
         self.list_window.set_visible(!empty);
-        self.count_label.set_visible(!empty);
+        self.footer.set_visible(!empty);
         self.empty_label.set_visible(empty);
         self.empty_label.set_label(if loaded == 0 { "No history yet" } else { "No matches" });
-        if self.query.borrow().is_empty() {
-            self.count_label.set_label(&format!("{loaded} items"));
-        } else {
-            self.count_label.set_label(&format!("{shown} of {loaded}"));
-        }
+        self.pages.update(shown, loaded, !self.query.borrow().is_empty());
     }
 }
 

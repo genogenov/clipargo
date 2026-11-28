@@ -39,8 +39,12 @@ impl AppState {
                 main.reset_history();
                 true
             }
-            ClientEvent::Page { connection_id, items } if connection_id == self.con_id => {
-                main.append_page(items);
+            ClientEvent::Page {
+                connection_id,
+                items,
+                remaining,
+            } if connection_id == self.con_id => {
+                main.append_page(items, remaining);
                 true
             }
             ClientEvent::Added { connection_id, item } | ClientEvent::Updated { connection_id, item } if connection_id == self.con_id => {

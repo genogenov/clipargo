@@ -105,6 +105,10 @@ impl MainWindow {
         main.search_field.connect_escape(move || p.hide());
         let p = main.clone();
         main.search_field.connect_navigate(move |rows| p.item_list.move_selection(rows));
+        let p = main.clone();
+        main.search_field.connect_turn_page(move |delta| p.item_list.turn_page(delta));
+        let p = main.clone();
+        main.item_list.connect_page_selected(move |page| p.item_list.set_page(page));
 
         let keys = gtk4::EventControllerKey::new();
         let p = main.clone();
@@ -152,8 +156,8 @@ impl MainWindow {
         self.item_list.reset();
     }
 
-    pub fn append_page(&self, items: Vec<HistoryItem>) {
-        self.item_list.append_page(items);
+    pub fn append_page(&self, items: Vec<HistoryItem>, remaining: u64) {
+        self.item_list.append_page(items, remaining);
     }
 
     pub fn upsert(&self, item: HistoryItem) {
@@ -179,6 +183,7 @@ impl MainWindow {
         }
         // After the paste request: widening the list back re-creates rows, which can take a while.
         self.search_field.clear();
+        self.item_list.set_page(0);
     }
 
     // The keys are typed with the user's layout and locks, so the app stays in them.
@@ -241,6 +246,7 @@ impl MainWindow {
     pub fn hide(&self) {
         self.unmap();
         self.search_field.clear();
+        self.item_list.set_page(0);
     }
     fn unmap(&self) {
         self.win.set_visible(false);
@@ -266,7 +272,6 @@ impl MainWindow {
 fn build_status_elements() -> (gtk4::Box, gtk4::Label) {
     let status = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Horizontal)
-        .spacing(0)
         .css_classes(["clipleaf-connection-status", "connecting"])
         .hexpand(true)
         .halign(gtk4::Align::End)

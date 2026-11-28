@@ -69,8 +69,10 @@ impl SearchField {
 
     pub fn connect_navigate(&self, f: impl Fn(i32) + 'static) {
         let nav = gtk4::EventControllerKey::new();
-        nav.connect_key_pressed(move |_, key, _, _| {
+        nav.connect_key_pressed(move |_, key, _, state| {
             let delta = match key {
+                // Ctrl turns the page instead
+                _ if state.contains(gdk::ModifierType::CONTROL_MASK) => return glib::Propagation::Proceed,
                 gdk::Key::Up | gdk::Key::KP_Up => -1,
                 gdk::Key::Down | gdk::Key::KP_Down => 1,
                 gdk::Key::Page_Up | gdk::Key::KP_Page_Up => -PAGE_ROWS,
@@ -83,6 +85,24 @@ impl SearchField {
             glib::Propagation::Stop
         });
         self.entry.add_controller(nav);
+    }
+
+    /// Ctrl+PageUp / Ctrl+PageDown.
+    pub fn connect_turn_page(&self, f: impl Fn(i32) + 'static) {
+        let keys = gtk4::EventControllerKey::new();
+        keys.connect_key_pressed(move |_, key, _, state| {
+            if !state.contains(gdk::ModifierType::CONTROL_MASK) {
+                return glib::Propagation::Proceed;
+            }
+            let delta = match key {
+                gdk::Key::Page_Up | gdk::Key::KP_Page_Up => -1,
+                gdk::Key::Page_Down | gdk::Key::KP_Page_Down => 1,
+                _ => return glib::Propagation::Proceed,
+            };
+            f(delta);
+            glib::Propagation::Stop
+        });
+        self.entry.add_controller(keys);
     }
 
     pub fn focus(&self) {
