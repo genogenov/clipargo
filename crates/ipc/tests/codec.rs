@@ -133,10 +133,18 @@ fn every_message_round_trips() {
         ListReply {
             entries: vec![sample_entry(1), bare, no_types],
             total: 3,
+            remaining: 0,
         },
         rep(R::List),
     );
-    round_trip(ListReply { entries: vec![], total: 0 }, rep(R::List));
+    round_trip(
+        ListReply {
+            entries: vec![],
+            total: 0,
+            remaining: 0,
+        },
+        rep(R::List),
+    );
     for kind in [Kind::Text, Kind::Html, Kind::Markdown, Kind::Image, Kind::File, Kind::Other] {
         for state in [ThumbState::Ready, ThumbState::Pending, ThumbState::Unavailable] {
             for op in [FileOp::Cut, FileOp::Copy] {
@@ -356,6 +364,7 @@ struct RawListReply {
     cursor: Option<u64>,
     entries: Vec<RawEntry>,
     total: u64,
+    remaining: u64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -469,6 +478,7 @@ fn nested_superset_with_missing_optional_fields_decodes() {
         cursor: Some(4),
         entries: vec![raw_entry("text", Some("cut"), "pending")],
         total: 1,
+        remaining: 0,
     };
     let got = decode_body::<ListReply>(&body_of(&raw)).unwrap();
     assert_eq!(got.total, 1);
@@ -700,6 +710,7 @@ fn hostile_bodies_never_panic() {
         &body_of(&ListReply {
             entries: vec![entry.clone(), entry.clone()],
             total: 2,
+            remaining: 0,
         }),
         7,
     );
@@ -770,6 +781,7 @@ fn sequences_over_their_element_cap_are_errors() {
         decode_body::<ListReply>(&body_of(&ListReply {
             entries: (0..n).map(sample_entry).collect(),
             total: n,
+            remaining: 0,
         }))
     };
     assert!(list(1000).is_ok());

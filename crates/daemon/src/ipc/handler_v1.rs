@@ -97,14 +97,13 @@ impl RequestMessageHandler for HandlerV1 {
         let start = msg
             .before_seq
             .map_or(0, |before| snapshot.items.partition_point(|item| item.seq >= before));
-        let entries = snapshot.items[start..]
-            .iter()
-            .take(msg.limit.unwrap_or(100).min(100) as usize)
-            .map(|item| build_summary(item, msg.thumbs));
+        let after_start = &snapshot.items[start..];
+        let page = &after_start[..after_start.len().min(msg.limit.unwrap_or(100).min(100) as usize)];
 
         reply.set_reply(Ok(ListReply {
-            entries: entries.collect(),
+            entries: page.iter().map(|item| build_summary(item, msg.thumbs)).collect(),
             total: snapshot.items.len() as u64,
+            remaining: (after_start.len() - page.len()) as u64,
         }))
     }
 

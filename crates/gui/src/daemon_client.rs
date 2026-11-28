@@ -12,7 +12,7 @@ use clipleaf_core::{
 };
 use clipleaf_ipc::{
     client::{Client, error::ClientError},
-    protocol::v1::models::{Event, EventSelection, Formats, List, Paste, Restore, Selection, Subscribe},
+    protocol::v1::models::{Event, Formats, List, Paste, Restore, Selection, Subscribe},
 };
 
 use crate::{
@@ -38,7 +38,6 @@ pub enum ClientEvent {
     /// the history starts over - pages and changes after this rebuild it
     Reset {
         connection_id: u64,
-        clipboard_id: Option<u64>,
     },
     /// the next older entries, after everything published so far
     Page {
@@ -56,10 +55,6 @@ pub enum ClientEvent {
     Removed {
         connection_id: u64,
         id: u64,
-    },
-    ClipboardChanged {
-        connection_id: u64,
-        id: Option<u64>,
     },
     Restored {
         is_successful: bool,
@@ -147,13 +142,12 @@ impl DaemonClient {
 
     /// Subscribes and pages the whole history from the top.
     fn reset_subscription(&mut self, client: &mut Client) -> Result<(), ClientError> {
-        let reply = client.call(&Subscribe { thumbs: true })?;
+        client.call(&Subscribe { thumbs: true })?;
         // whatever came before the reply is already in its baseline
         client.discard_queued_events();
         self.next_page = Some(u64::MAX);
         self.ev_sender.publish(ClientEvent::Reset {
             connection_id: self.connection_id,
-            clipboard_id: reply.clipboard_id,
         })?;
         Ok(())
     }
@@ -207,7 +201,7 @@ impl DaemonClient {
             }
         }
         self.next_page = match reply.entries.last() {
-            Some(last) if reply.entries.len() == PAGE_LEN as usize => Some(last.seq),
+            Some(last) if reply.remaining > 0 => Some(last.seq),
             _ => None,
         };
         self.ev_sender.publish(ClientEvent::Page {
@@ -238,7 +232,6 @@ impl DaemonClient {
                 item: HistoryItem::with_search_text(m.entry),
             },
             Event::Removed(m) => ClientEvent::Removed { connection_id, id: m.id },
-            Event::SelectionChanged(m) if m.selection == EventSelection::Clipboard => ClientEvent::ClipboardChanged { connection_id, id: m.id },
             Event::SelectionChanged(_) => return Ok(false),
             Event::Cleared => {
                 self.reset_subscription(client)?;

@@ -1,5 +1,5 @@
 use std::{
-    cell::{Cell, Ref, RefCell},
+    cell::{Ref, RefCell},
     collections::HashMap,
     rc::Rc,
 };
@@ -31,7 +31,8 @@ pub struct ItemList {
     filter: CustomFilter,
     filtered: FilterListModel,
     stagger: Rc<RowStagger>,
-    total: Cell<u64>,
+    // id -> seq of every entry in the store, to find one by binary search
+    seqs: RefCell<HashMap<u64, u64>>,
     selection: SingleSelection,
     list_window: ScrolledWindow,
     empty_label: gtk4::Label,
@@ -138,7 +139,7 @@ impl ItemList {
             filter,
             filtered,
             stagger,
-            total: Cell::new(0),
+            seqs: RefCell::default(),
             selection,
             list_window,
             list_view,
@@ -149,27 +150,100 @@ impl ItemList {
         }
     }
 
-    pub fn set_list(&self, items: Vec<HistoryItem>, total: u64) {
-        let mut old: HashMap<u64, glib::BoxedAnyObject> = (0..self.item_list.n_items())
-            .filter_map(|i| self.item_list.item(i).and_downcast::<glib::BoxedAnyObject>())
-            .map(|boxed| {
-                let id = history_item(&boxed).summary.id;
-                (id, boxed)
-            })
-            .collect();
-        let objs: Vec<glib::BoxedAnyObject> = items
-            .into_iter()
-            .map(|new| match old.remove(&new.summary.id) {
-                Some(boxed) if history_item(&boxed).summary == new.summary => boxed,
-                _ => glib::BoxedAnyObject::new(new),
-            })
-            .collect();
-        self.total.set(total);
-        // A list into an empty store (the first show) builds every row: staggered like a widening.
-        self.stagger.widen(&self.list_view);
-        // The filter runs on the new items within the splice; the query is kept.
-        self.item_list.splice(0, self.item_list.n_items(), &objs);
+    pub fn reset(&self) {
+        self.seqs.borrow_mut().clear();
+        self.item_list.remove_all();
         self.show_results();
+    }
+
+    /// The next older entries, below everything in the list.
+    pub fn append_page(&self, items: Vec<HistoryItem>) {
+        let was_empty = self.item_list.n_items() == 0;
+        let mut page = Vec::with_capacity(items.len());
+        let mut seqs = self.seqs.borrow_mut();
+        for item in items {
+            let (id, seq) = (item.summary.id, item.summary.seq);
+            if seqs.contains_key(&id) {
+                self.upsert(item);
+                continue;
+            }
+            seqs.insert(id, seq);
+            page.push(glib::BoxedAnyObject::new(item));
+        }
+        let Some(first) = page.first() else { return };
+        let pos = self.position_for(history_item(first).summary.seq);
+        if was_empty {
+            // the first page builds every row - staggered like a widening
+            self.stagger.widen(&self.list_view);
+        }
+        self.item_list.splice(pos, 0, &page);
+        if was_empty {
+            self.show_results();
+        } else {
+            self.update_labels();
+        }
+    }
+
+    /// A new or changed entry: moved to where its seq puts it.
+    pub fn upsert(&self, item: HistoryItem) {
+        let (id, seq) = (item.summary.id, item.summary.seq);
+        let on_top = matches!(self.selection.selected(), 0 | gtk4::INVALID_LIST_POSITION);
+        let obj = glib::BoxedAnyObject::new(item);
+        let old = self.seqs.borrow_mut().insert(id, seq);
+        let pos = match old.and_then(|old_seq| self.position_of(id, old_seq).map(|pos| (pos, old_seq))) {
+            Some((pos, old_seq)) if old_seq == seq => {
+                self.item_list.splice(pos, 1, &[obj]);
+                pos
+            }
+            old => {
+                if let Some((old_pos, _)) = old {
+                    self.item_list.remove(old_pos);
+                }
+                let pos = self.position_for(seq);
+                self.item_list.insert(pos, &obj);
+                pos
+            }
+        };
+        self.update_labels();
+        // stick to the top for a new copy, unless navigated or searching
+        if pos == 0 && on_top && self.query.borrow().is_empty() {
+            self.list_view.scroll_to(0, ListScrollFlags::SELECT, None);
+        }
+    }
+
+    pub fn remove(&self, id: u64) {
+        let Some(seq) = self.seqs.borrow_mut().remove(&id) else { return };
+        if let Some(pos) = self.position_of(id, seq) {
+            self.item_list.remove(pos);
+        }
+        self.update_labels();
+    }
+
+    // the store is newest first: the number of entries with a higher seq
+    fn position_for(&self, seq: u64) -> u32 {
+        let (mut lo, mut hi) = (0, self.item_list.n_items());
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            if self.seq_at(mid) > seq {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        lo
+    }
+
+    fn position_of(&self, id: u64, seq: u64) -> Option<u32> {
+        let pos = self.position_for(seq);
+        let boxed = self.item_list.item(pos).and_downcast::<glib::BoxedAnyObject>()?;
+        (history_item(&boxed).summary.id == id).then_some(pos)
+    }
+
+    fn seq_at(&self, pos: u32) -> u64 {
+        self.item_list
+            .item(pos)
+            .and_downcast::<glib::BoxedAnyObject>()
+            .map_or(0, |boxed| history_item(&boxed).summary.seq)
     }
 
     pub fn set_query(&self, text: &str) {
@@ -220,6 +294,13 @@ impl ItemList {
 
     /// Selects the newest shown entry and updates the labels.
     fn show_results(&self) {
+        self.update_labels();
+        if self.filtered.n_items() > 0 {
+            self.list_view.scroll_to(0, ListScrollFlags::SELECT, None);
+        }
+    }
+
+    fn update_labels(&self) {
         // All matches, not only the rows the stagger has let in so far.
         let (shown, loaded) = (self.filtered.n_items(), self.item_list.n_items());
         let empty = shown == 0;
@@ -228,12 +309,9 @@ impl ItemList {
         self.empty_label.set_visible(empty);
         self.empty_label.set_label(if loaded == 0 { "No history yet" } else { "No matches" });
         if self.query.borrow().is_empty() {
-            self.count_label.set_label(&format!("{} items", self.total.get()));
+            self.count_label.set_label(&format!("{loaded} items"));
         } else {
             self.count_label.set_label(&format!("{shown} of {loaded}"));
-        }
-        if !empty {
-            self.list_view.scroll_to(0, ListScrollFlags::SELECT, None);
         }
     }
 }

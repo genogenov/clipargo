@@ -82,7 +82,14 @@ fn ids(reply: &ListReply) -> Vec<u64> {
 fn the_history_is_listed_newest_first_with_its_total_and_pages_by_seq_cursor_and_limit() {
     let mut daemon = Daemon::start();
     let mut client = client(&mut daemon);
-    assert_eq!(list(&mut client, None, None, false), ListReply { entries: vec![], total: 0 });
+    assert_eq!(
+        list(&mut client, None, None, false),
+        ListReply {
+            entries: vec![],
+            total: 0,
+            remaining: 0
+        }
+    );
 
     let a = daemon.copy_new(&[(UTF8, b"first")]).id;
     let b = daemon.copy_new(&[(UTF8, b"second")]).id;
@@ -92,14 +99,14 @@ fn the_history_is_listed_newest_first_with_its_total_and_pages_by_seq_cursor_and
 
     // Each page continues below the seq of the last entry the client got.
     let first = list(&mut client, None, Some(1), false);
-    assert_eq!((ids(&first), first.total), (vec![c], 3));
+    assert_eq!((ids(&first), first.total, first.remaining), (vec![c], 3, 2));
     let page = list(&mut client, Some(first.entries[0].seq), Some(1), false);
-    assert_eq!((ids(&page), page.total), (vec![b], 3));
+    assert_eq!((ids(&page), page.total, page.remaining), (vec![b], 3, 1));
     let tail = list(&mut client, Some(page.entries[0].seq), Some(10), false);
-    assert_eq!((ids(&tail), tail.total), (vec![a], 3));
+    assert_eq!((ids(&tail), tail.total, tail.remaining), (vec![a], 3, 0));
     // Past the end: an empty page, still with the total.
     let past = list(&mut client, Some(tail.entries[0].seq), None, false);
-    assert_eq!((ids(&past), past.total), (vec![], 3));
+    assert_eq!((ids(&past), past.total, past.remaining), (vec![], 3, 0));
 }
 
 #[test]

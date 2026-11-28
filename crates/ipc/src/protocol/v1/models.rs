@@ -194,6 +194,8 @@ pub struct ListReply {
     pub entries: Vec<EntrySummary>,
     /// Entries matching the request in total
     pub total: u64,
+    /// Entries after this page - 0 on the last one
+    pub remaining: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

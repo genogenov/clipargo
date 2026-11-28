@@ -190,14 +190,15 @@ empty or its content wasn't recorded.
 ### `List`
 ```
 List      { query: string?, before_seq: u64?, limit: u32?, thumbs: bool = false }
-ListReply { entries: [EntrySummary], total: u64 }
+ListReply { entries: [EntrySummary], total: u64, remaining: u64 }
 ```
 - Entries are newest first, by `seq` descending.
 - `before_seq`: the page cursor. The daemon lists only entries whose `seq` is smaller; `nul`
   starts at the newest entry. A client pages by sending the `seq` of the last entry it got,
-  until a page has fewer than `limit` entries.
+  until `remaining` is 0.
 - `limit` is at most 100. The daemon lowers larger values to 100; `nil` means 100.
-- `total` counts every entry that matches, on every page.
+- `total` counts every entry that matches, on every page. `remaining` counts the ones after
+  this page (0 on the last page).
 - Pages are not one snapshot: between two pages, entries can be added, moved to the top or
   removed. An entry that keeps its `seq` is never skipped (pages cover disjoint `seq` ranges);
   an entry that moved to the top can show up twice. For a view that stays current,

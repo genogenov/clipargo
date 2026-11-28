@@ -148,8 +148,20 @@ impl MainWindow {
         }
     }
 
-    pub fn set_list(&self, items: Vec<HistoryItem>, total: u64) {
-        self.item_list.set_list(items, total);
+    pub fn reset_history(&self) {
+        self.item_list.reset();
+    }
+
+    pub fn append_page(&self, items: Vec<HistoryItem>) {
+        self.item_list.append_page(items);
+    }
+
+    pub fn upsert(&self, item: HistoryItem) {
+        self.item_list.upsert(item);
+    }
+
+    pub fn remove(&self, id: u64) {
+        self.item_list.remove(id);
     }
 
     pub fn on_restored(&self, restore_successful: bool) {
