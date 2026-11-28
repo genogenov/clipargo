@@ -104,6 +104,8 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
     }
 
     pub fn run(&mut self) {
+        // write_events stopped at the backpressure threshold last turn - changes may still be queued
+        let mut events_capped = false;
         loop {
             if matches!(self.state, State::Closing { .. }) && self.out_pos == self.out_buf.len() {
                 log_debug!("Connection closing and out buffer drained - Closing.");
@@ -142,6 +144,12 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
                 } else {
                     None
                 }
+            };
+            // the signal is already drained, so nothing else would wake us for those changes
+            let deadline = if events_capped && self.out_buf.len() - self.out_pos < MAX_EVENTS_BACKPRESSURE_BYTES {
+                Some(Duration::ZERO)
+            } else {
+                deadline
             };
             match poll(&mut fds[..polled], deadline) {
                 Ok(_) => {
@@ -212,9 +220,12 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
                 }
             }
 
-            if let Err(e) = self.write_events() {
-                log_error!("Failed to encode events: {e}. Dropping connection.");
-                break;
+            match self.write_events() {
+                Ok(capped) => events_capped = capped,
+                Err(e) => {
+                    log_error!("Failed to encode events: {e}. Dropping connection.");
+                    break;
+                }
             }
 
             if let Err(e) = self.write_to_stream() {
@@ -233,11 +244,15 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
         }
     }
 
-    fn write_events(&mut self) -> Result<(), ProtocolError> {
-        while self.subscriber_signal.is_some()
-            && self.out_buf.len() - self.out_pos < MAX_EVENTS_BACKPRESSURE_BYTES
-            && let Some(event) = self.handler.next_event()
-        {
+    /// True when it stopped at the mark rather than on an empty queue.
+    fn write_events(&mut self) -> Result<bool, ProtocolError> {
+        if self.subscriber_signal.is_none() {
+            return Ok(false);
+        }
+        while self.out_buf.len() - self.out_pos < MAX_EVENTS_BACKPRESSURE_BYTES {
+            let Some(event) = self.handler.next_event() else {
+                return Ok(false);
+            };
             let out = &mut self.out_buf;
             match event {
                 Event::Added(m) => encode_frame(0, &m, out, MAX_FRAME_LEN)?,
@@ -247,7 +262,7 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
                 Event::SelectionChanged(m) => encode_frame(0, &m, out, MAX_FRAME_LEN)?,
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     fn write_to_stream(&mut self) -> io::Result<()> {

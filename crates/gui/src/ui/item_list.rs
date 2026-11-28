@@ -156,27 +156,25 @@ impl ItemList {
         self.show_results();
     }
 
-    /// The next older entries, below everything in the list.
+    /// The next older entries, below everything in the list. The worker drops the changes to
+    /// entries a page still has to bring, so none of these is in the list yet.
     pub fn append_page(&self, items: Vec<HistoryItem>) {
-        let was_empty = self.item_list.n_items() == 0;
-        let mut page = Vec::with_capacity(items.len());
-        let mut seqs = self.seqs.borrow_mut();
-        for item in items {
-            let (id, seq) = (item.summary.id, item.summary.seq);
-            if seqs.contains_key(&id) {
-                self.upsert(item);
-                continue;
-            }
-            seqs.insert(id, seq);
-            page.push(glib::BoxedAnyObject::new(item));
+        if items.is_empty() {
+            return;
         }
-        let Some(first) = page.first() else { return };
-        let pos = self.position_for(history_item(first).summary.seq);
+        let was_empty = self.item_list.n_items() == 0;
+        let page: Vec<_> = items
+            .into_iter()
+            .map(|item| {
+                self.seqs.borrow_mut().insert(item.summary.id, item.summary.seq);
+                glib::BoxedAnyObject::new(item)
+            })
+            .collect();
         if was_empty {
             // the first page builds every row - staggered like a widening
             self.stagger.widen(&self.list_view);
         }
-        self.item_list.splice(pos, 0, &page);
+        self.item_list.splice(self.item_list.n_items(), 0, &page);
         if was_empty {
             self.show_results();
         } else {

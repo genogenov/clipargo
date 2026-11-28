@@ -193,7 +193,7 @@ List      { query: string?, before_seq: u64?, limit: u32?, thumbs: bool = false 
 ListReply { entries: [EntrySummary], total: u64, remaining: u64 }
 ```
 - Entries are newest first, by `seq` descending.
-- `before_seq`: the page cursor. The daemon lists only entries whose `seq` is smaller; `nul`
+- `before_seq`: the page cursor. The daemon lists only entries whose `seq` is smaller; `nil`
   starts at the newest entry. A client pages by sending the `seq` of the last entry it got,
   until `remaining` is 0.
 - `limit` is at most 100. The daemon lowers larger values to 100; `nil` means 100.
@@ -277,7 +277,7 @@ SubscribeReply { entries: u64, clipboard_id: u64?, primary_id: u64? }
 Starts the event stream on this connection (§7). `thumbs` works as it does in `List`. The
 reply is the state the stream starts from: the number of history entries, and the entry each
 selection holds (as in `Status`); events describe changes after it. A second `Subscribe` on
-the same connection only updates `thumbs`.
+the same connection updates `thumbs` and returns the current state again.
 
 ### `EntrySummary`
 ```
@@ -336,7 +336,7 @@ How a client applies them:
   same way as falling behind (below).
 - `SelectionChanged`: the selection now holds entry `id`, or `nil` when it is empty or
   unrecorded. For a new copy it is sent when the daemon has finished reading it: the
-  recorded entry, or `null` when the copy wasn't recorded.
+  recorded entry, or `nil` when the copy wasn't recorded.
 
 Guarantees from the daemon:
 
@@ -360,8 +360,8 @@ an upsert or a remove.
 
 If a client stops reading, the daemon doesn't keep an unbounded queue for it: it encodes no
 new events while more than 1 MiB of the connection's output is unsent, and keeps at most 1024
-changes waiting. When more arrive, the waiting ones are dropped and the client gets one
-`Cleared` instead, followed by the changes after it. The reference client library caps its
+changes waiting. When more arrive, the client still gets the 1024 waiting ones, then one
+`Cleared` for everything after them, then the changes that follow. The reference client library caps its
 own queue at 1024 events. When the cap is hit, it drops the queued events and every new one,
 then reports the gap once (`ClientError::EventQueueFull`). The client then sends `List` again
 and continues from that snapshot.

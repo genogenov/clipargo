@@ -8,7 +8,7 @@ use std::{
 
 use clipleaf_core::{
     ffi::poll::{PollEvents, PollFd, poll},
-    log_debug, log_error,
+    log_debug, log_error, log_info,
 };
 use clipleaf_ipc::{
     client::{Client, error::ClientError},
@@ -21,6 +21,10 @@ use crate::{
 };
 
 const PAGE_LEN: u32 = 100;
+// connecting is quick or the daemon isn't there
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
+// only catches a stuck daemon - a short one under load would start the paging over
+const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub enum ClientCommand {
     SetVisible,
@@ -69,6 +73,8 @@ pub struct DaemonClient {
     visible: bool,
     // the seq the next page starts below; None once every page is in
     next_page: Option<u64>,
+    // the last failed connect, logged once - the retries only log a different error
+    connect_error: Option<String>,
 }
 
 impl DaemonClient {
@@ -82,6 +88,7 @@ impl DaemonClient {
                 visible: false,
                 socket_path: clipleaf_ipc::default_socket_path()?,
                 next_page: None,
+                connect_error: None,
             },
             ev_sub,
         ))
@@ -117,14 +124,26 @@ impl DaemonClient {
     }
 
     fn connect(&mut self) -> Result<Option<Client>, ClientError> {
-        let mut client = match Client::connect_handshake(&self.socket_path, 4096, 64 * 1024, Some(Duration::from_secs(1))) {
+        let mut client = match Client::connect_handshake(&self.socket_path, 4096, 64 * 1024, Some(CONNECT_TIMEOUT)) {
             Ok(client) => client,
             Err(e) => {
-                log_error!("Failed to connect to daemon: {e}");
+                let e = e.to_string();
+                if self.connect_error.as_ref() != Some(&e) {
+                    log_error!("Failed to connect to daemon: {e}. Retrying...");
+                    self.connect_error = Some(e);
+                }
                 self.ev_sender.publish(ClientEvent::Disconnected)?;
                 return Ok(None);
             }
         };
+        if self.connect_error.take().is_some() {
+            log_info!("Connected to daemon.");
+        }
+        if let Err(e) = client.set_call_timeout(Some(CALL_TIMEOUT)) {
+            log_error!("Failed to set the call timeout: {e}");
+            self.ev_sender.publish(ClientEvent::Disconnected)?;
+            return Ok(None);
+        }
         self.connection_id = self.connection_id.wrapping_add(1);
         self.ev_sender.publish(ClientEvent::Connected {
             connection_id: self.connection_id,
@@ -158,12 +177,12 @@ impl DaemonClient {
             self.publish_event(client, event)?;
         }
 
+        // don't wait while paging - after the last page too, events read with its reply are still queued
+        let timeout = self.next_page.map(|_| Duration::ZERO);
         if let Some(before_seq) = self.next_page {
             self.fetch_page(client, before_seq)?;
         }
 
-        // don't wait while there are pages left to fetch
-        let timeout = self.next_page.map(|_| Duration::ZERO);
         let mut fds = [
             PollFd::new(self.cmd_receiver.fd(), PollEvents::IN),
             PollFd::new(client.as_fd(), PollEvents::IN),
@@ -223,6 +242,9 @@ impl DaemonClient {
     fn publish_event(&mut self, client: &mut Client, event: Event) -> Result<bool, ClientError> {
         let connection_id = self.connection_id;
         let ev = match event {
+            // a page still to come has the entry, and is newer than this event
+            Event::Added(m) if self.next_page.is_some_and(|before| m.entry.seq < before) => return Ok(false),
+            Event::Updated(m) if self.next_page.is_some_and(|before| m.entry.seq < before) => return Ok(false),
             Event::Added(m) => ClientEvent::Added {
                 connection_id,
                 item: HistoryItem::with_search_text(m.entry),
