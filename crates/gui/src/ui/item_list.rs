@@ -190,7 +190,7 @@ impl ItemList {
             .collect();
         if was_empty {
             // the first page builds every row - staggered like a widening
-            self.stagger.paint_more_rows(&self.list_view);
+            self.stagger.render_more_rows(&self.list_view);
         }
         self.item_list.splice(self.item_list.n_items(), 0, &page);
         if was_empty {
@@ -283,7 +283,7 @@ impl ItemList {
         if change == FilterChange::Different || self.pages.current() != 0 {
             self.stagger.recreate_all_rows(&self.list_view);
         } else if change == FilterChange::LessStrict {
-            self.stagger.paint_more_rows(&self.list_view);
+            self.stagger.render_more_rows(&self.list_view);
         }
         self.pages.rewind();
         self.item_page_slice.set_offset(0);
