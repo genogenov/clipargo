@@ -1,5 +1,3 @@
-//! Which history entry each selection holds now, for `SubscribeReply` and `SelectionChanged`.
-
 use std::{
     num::NonZeroU64,
     sync::{
@@ -18,6 +16,7 @@ pub struct Selections {
 
 #[derive(Clone)]
 pub struct SelectionHandle {
+    // [clipboard, primary] entry ids - 0 is none (ids start at 1)
     state: Arc<[AtomicU64; 2]>,
     change_feed: Arc<ChangeFeed>,
 }
@@ -30,7 +29,7 @@ impl SelectionHandle {
         }
     }
 
-    /// Each selection is read on its own: a change between the two loads also arrives as an event.
+    // two separate loads - fine, a change in between also arrives as an event
     pub fn get(&self) -> Selections {
         let load = |slot: &AtomicU64| NonZeroU64::new(slot.load(Ordering::Acquire)).map(NonZeroU64::get);
         Selections {
@@ -39,11 +38,10 @@ impl SelectionHandle {
         }
     }
 
-    /// Written only by the Wayland thread, after the index has published the entry `id` (so a client that hears about the selection already finds the entry).
+    /// wayland thread only - called after the index published the entry
     pub fn set(&self, is_primary: bool, id: Option<u64>) {
         let slot = &self.state[is_primary as usize];
         let raw = id.unwrap_or(0);
-        // A plain load and store: this is the only thread that writes.
         if slot.load(Ordering::Relaxed) == raw {
             return;
         }

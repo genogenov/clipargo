@@ -361,7 +361,7 @@ fn run() -> io::Result<()> {
         if job_events.has_any(PollEvents::IN) {
             daemon.jobs.reset_wait_event()?;
             while let Some(msg) = daemon.jobs.try_next_done() {
-                // The selection's fetch ended: it holds the recorded entry, or nothing recorded.
+                // the selection's fetch is done - it holds the recorded entry, or none if it wasn't recorded
                 let recorded = match &msg.result {
                     JobResult::Done(JobOutcome::Data(JobData::Fetch { entry_id, .. })) => *entry_id,
                     _ => None,

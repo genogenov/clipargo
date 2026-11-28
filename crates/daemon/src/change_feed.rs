@@ -1,8 +1,5 @@
-//! Hands every change a client can see to the subscribed IPC connections, as it happens. The code
-//! that makes a change states it; a connection only encodes what it receives.
-//!
-//! Each connection has its own bounded queue and wake fd, so a producer never blocks.
-//! A full queue drops the subscriber - its connection sees the disconnect and starts over.
+//! fans out history and selection changes to the subscribed IPC connections.
+//! a full queue drops the subscriber - its connection sees the disconnect and starts over.
 
 use std::sync::{
     Arc, Mutex, MutexGuard, PoisonError, Weak,
@@ -25,7 +22,7 @@ pub enum Change {
 
 struct Subscriber {
     changes: SyncSender<Change>,
-    /// Weak: a closed connection's fd is not kept open; it is dropped on the next publish.
+    // weak - so a closed connection's fd isn't held open until the next publish
     signal: Weak<EventFd>,
 }
 
@@ -35,7 +32,6 @@ pub struct ChangeFeed {
 }
 
 impl ChangeFeed {
-    /// Every change published after this returns is in the queue.
     pub fn subscribe(&self, signal: &Arc<EventFd>) -> Receiver<Change> {
         let (tx, rx) = mpsc::sync_channel(MAX_QUEUED_CHANGES);
         self.lock().push(Subscriber {

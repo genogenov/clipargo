@@ -104,7 +104,7 @@ pub enum Formats {
 pub struct EntrySummary {
     pub id: u64,
     /// Order key: the history is newest first by `seq` descending. Unique among live entries; it
-    /// grows when the entry moves to the top (a restore or a repeated copy), the `id` never changes.
+    /// grows when the entry moves to the top (a restore or a repeated copy); the `id` never changes.
     pub seq: u64,
     pub time_ms: u64,
     pub pinned: bool,
