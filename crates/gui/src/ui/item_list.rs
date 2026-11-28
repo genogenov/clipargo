@@ -190,7 +190,7 @@ impl ItemList {
             .collect();
         if was_empty {
             // the first page builds every row - staggered like a widening
-            self.stagger.widen(&self.list_view);
+            self.stagger.paint_more_rows(&self.list_view);
         }
         self.item_list.splice(self.item_list.n_items(), 0, &page);
         if was_empty {
@@ -233,9 +233,12 @@ impl ItemList {
             self.item_list.remove(pos);
         }
         if self.pages.clamp(self.filtered.n_items()) {
+            self.stagger.recreate_all_rows(&self.list_view);
             self.item_page_slice.set_offset(self.pages.current_page_start_offset());
+            self.show_results();
+        } else {
+            self.update_labels();
         }
-        self.update_labels();
     }
 
     // the store is newest first: the number of entries with a higher seq
@@ -275,9 +278,12 @@ impl ItemList {
             QueryChange::Wider => FilterChange::LessStrict,
             QueryChange::Different => FilterChange::Different,
         };
-        // Before the filter: the slice must already be small when the rows come back.
-        if change != FilterChange::MoreStrict || self.pages.current() != 0 {
-            self.stagger.widen(&self.list_view);
+        // Before the filter: the slice must already be small when the rows come back. A narrower
+        // query on page 0 only drops rows, a wider one keeps them and adds matches in between.
+        if change == FilterChange::Different || self.pages.current() != 0 {
+            self.stagger.recreate_all_rows(&self.list_view);
+        } else if change == FilterChange::LessStrict {
+            self.stagger.paint_more_rows(&self.list_view);
         }
         self.pages.rewind();
         self.item_page_slice.set_offset(0);
@@ -294,8 +300,7 @@ impl ItemList {
         if !self.pages.go_to(page, self.filtered.n_items()) {
             return;
         }
-        // before the offset, as for a query: the slice must already be small when the rows come back
-        self.stagger.widen(&self.list_view);
+        self.stagger.recreate_all_rows(&self.list_view);
         self.item_page_slice.set_offset(self.pages.current_page_start_offset());
         self.show_results();
     }

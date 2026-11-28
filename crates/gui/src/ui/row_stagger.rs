@@ -59,9 +59,19 @@ impl RowStagger {
 
     /// Rows came back: only the ones still built (at least a screenful) in this frame, the rest over
     /// the next frames.
-    pub fn widen(self: &Rc<Self>, view: &ListView) {
+    pub fn paint_more_rows(self: &Rc<Self>, view: &ListView) {
         // Capped at the widget window: once grown to ALL, the count is every match.
         self.slice.set_size(self.slice.n_items().clamp(FIRST_ROWS, ROW_WIDGET_WINDOW));
+        self.skip_tick.set(true);
+        if view.is_mapped() {
+            self.start(view);
+        }
+    }
+
+    /// Rows are replaced (another page, a different query): back to a screenful, grown from there.
+    /// Before the change, so the slice is already small when the new rows come.
+    pub fn recreate_all_rows(self: &Rc<Self>, view: &ListView) {
+        self.slice.set_size(FIRST_ROWS);
         self.skip_tick.set(true);
         if view.is_mapped() {
             self.start(view);
