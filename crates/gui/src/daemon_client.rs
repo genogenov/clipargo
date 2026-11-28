@@ -12,16 +12,15 @@ use clipleaf_core::{
 };
 use clipleaf_ipc::{
     client::{Client, error::ClientError},
-    protocol::{
-        self,
-        v1::models::{Formats, Paste, Restore, Selection},
-    },
+    protocol::v1::models::{Event, EventSelection, Formats, List, Paste, Restore, Selection, Subscribe},
 };
 
 use crate::{
     history_item::HistoryItem,
     pubsub::{self, Pub, Sub},
 };
+
+const PAGE_LEN: u32 = 100;
 
 pub enum ClientCommand {
     SetVisible,
@@ -36,10 +35,31 @@ pub enum ClientEvent {
         daemon: Option<String>,
     },
     Disconnected,
-    List {
+    /// the history starts over - pages and changes after this rebuild it
+    Reset {
+        connection_id: u64,
+        clipboard_id: Option<u64>,
+    },
+    /// the next older entries, after everything published so far
+    Page {
         connection_id: u64,
         items: Vec<HistoryItem>,
-        total: u64,
+    },
+    Added {
+        connection_id: u64,
+        item: HistoryItem,
+    },
+    Updated {
+        connection_id: u64,
+        item: HistoryItem,
+    },
+    Removed {
+        connection_id: u64,
+        id: u64,
+    },
+    ClipboardChanged {
+        connection_id: u64,
+        id: Option<u64>,
     },
     Restored {
         is_successful: bool,
@@ -50,10 +70,10 @@ pub struct DaemonClient {
     connection_id: u64,
     cmd_receiver: Sub<ClientCommand>,
     ev_sender: Pub<ClientEvent>,
-    daemon_name: Option<String>,
-    client: Option<Client>,
     socket_path: PathBuf,
     visible: bool,
+    // the seq the next page starts below; None once every page is in
+    next_page: Option<u64>,
 }
 
 impl DaemonClient {
@@ -64,181 +84,193 @@ impl DaemonClient {
                 connection_id: 0,
                 cmd_receiver,
                 ev_sender: ev_pub,
-                daemon_name: None,
-                client: None,
                 visible: false,
                 socket_path: clipleaf_ipc::default_socket_path()?,
+                next_page: None,
             },
             ev_sub,
         ))
     }
 
     fn run(mut self) {
+        let mut client = None;
         loop {
-            if let Err(e) = self.run_loop() {
+            if let Err(e) = self.run_loop(&mut client) {
                 log_error!("DaemonClient encountered an error: {e}. Stopping worker thread.");
                 break;
             }
         }
     }
 
-    fn run_loop(&mut self) -> Result<(), ClientError> {
+    fn run_loop(&mut self, client: &mut Option<Client>) -> Result<(), ClientError> {
         loop {
-            if self.client.is_none() {
-                match Client::connect_handshake(&self.socket_path, 4096, 64 * 1024, Some(Duration::from_secs(1))) {
-                    Ok(mut client) => {
-                        self.connection_id = self.connection_id.wrapping_add(1);
-                        self.daemon_name = client.daemon_name().map(|s| s.to_string());
-                        self.ev_sender.publish(ClientEvent::Connected {
-                            connection_id: self.connection_id,
-                            daemon: self.daemon_name.clone(),
-                        })?;
-                        match if self.visible {
-                            Self::on_visible(&mut client, self.connection_id, &self.ev_sender)
-                        } else {
-                            Ok(())
-                        } {
-                            Ok(()) => self.client = Some(client),
-                            Err(e) => {
-                                log_error!("List after connect failed: {e}");
-                                self.ev_sender.publish(ClientEvent::Disconnected)?;
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        log_error!("Failed to connect to daemon: {e}");
-                        if let Err(e) = self.ev_sender.publish(ClientEvent::Disconnected) {
-                            log_error!("Failed to send Disconnected event: {e}");
-                            return Err(e.into());
-                        }
-                    }
-                }
+            if client.is_none() {
+                *client = self.connect()?;
             }
 
-            let mut res = Ok(());
-            if let Some(client) = self.client.as_mut() {
-                res = Self::poll_client_and_cmds(client, &self.cmd_receiver, &mut self.visible, self.connection_id, &self.ev_sender);
-            } else {
-                let mut fds = [PollFd::new(self.cmd_receiver.fd(), PollEvents::IN)];
-                let timeout = { if self.visible { Some(Duration::from_secs(1)) } else { None } };
-                match poll(&mut fds, timeout) {
-                    Ok(_) => {
-                        if fds[0].revents().has_any(PollEvents::IN) {
-                            res = Self::handle_client_commands(&mut None, &self.cmd_receiver, &mut self.visible, self.connection_id, &self.ev_sender);
-                        }
-                    }
-                    Err(e) => {
-                        log_error!("Error while polling for commands: {e}");
-                        res = Err(ClientError::Io(e));
-                    }
-                }
-            }
+            let res = match client.as_mut() {
+                Some(c) => self.run_cycle(c),
+                None => self.wait_for_commands(),
+            };
 
             if let Err(e) = res {
-                log_error!("Error while reading event from daemon: {e}");
-                self.client = None;
-                if let Err(e) = self.ev_sender.publish(ClientEvent::Disconnected) {
-                    log_error!("Failed to send Disconnected event: {e}");
-                    return Err(e.into());
-                }
+                log_error!("Error while talking to the daemon: {e}");
+                *client = None;
+                self.ev_sender.publish(ClientEvent::Disconnected)?;
             }
         }
     }
 
-    fn on_visible(client: &mut Client, connection_id: u64, sender: &Pub<ClientEvent>) -> Result<(), ClientError> {
-        let reply = client.call(&protocol::v1::models::List {
-            query: None,
-            before_seq: None,
-            limit: Some(100),
-            thumbs: true,
+    fn connect(&mut self) -> Result<Option<Client>, ClientError> {
+        let mut client = match Client::connect_handshake(&self.socket_path, 4096, 64 * 1024, Some(Duration::from_secs(1))) {
+            Ok(client) => client,
+            Err(e) => {
+                log_error!("Failed to connect to daemon: {e}");
+                self.ev_sender.publish(ClientEvent::Disconnected)?;
+                return Ok(None);
+            }
+        };
+        self.connection_id = self.connection_id.wrapping_add(1);
+        self.ev_sender.publish(ClientEvent::Connected {
+            connection_id: self.connection_id,
+            daemon: client.daemon_name().map(|s| s.to_string()),
         })?;
+        match self.reset_subscription(&mut client) {
+            Ok(()) => Ok(Some(client)),
+            Err(e) => {
+                log_error!("Subscribe after connect failed: {e}");
+                self.ev_sender.publish(ClientEvent::Disconnected)?;
+                Ok(None)
+            }
+        }
+    }
 
-        sender
-            .publish(ClientEvent::List {
-                connection_id,
-                items: reply.entries.into_iter().map(HistoryItem::with_search_text).collect(),
-                total: reply.total,
-            })
-            .map_err(ClientError::Io)?;
-
-        Self::handle_client_events(client)?;
-
+    /// Subscribes and pages the whole history from the top.
+    fn reset_subscription(&mut self, client: &mut Client) -> Result<(), ClientError> {
+        let reply = client.call(&Subscribe { thumbs: true })?;
+        // whatever came before the reply is already in its baseline
+        client.discard_queued_events();
+        self.next_page = Some(u64::MAX);
+        self.ev_sender.publish(ClientEvent::Reset {
+            connection_id: self.connection_id,
+            clipboard_id: reply.clipboard_id,
+        })?;
         Ok(())
     }
 
-    fn poll_client_and_cmds(
-        client: &mut Client,
-        cmd_receiver: &Sub<ClientCommand>,
-        visible: &mut bool,
-        connection_id: u64,
-        sender: &Pub<ClientEvent>,
-    ) -> Result<(), ClientError> {
+    /// One turn while connected: the events read so far, the next page while paging, then commands.
+    fn run_cycle(&mut self, client: &mut Client) -> Result<(), ClientError> {
+        while let Some(event) = Self::next_event(client.next_event(Some(Duration::ZERO)))? {
+            self.publish_event(client, event)?;
+        }
+
+        if let Some(before_seq) = self.next_page {
+            self.fetch_page(client, before_seq)?;
+        }
+
+        // don't wait while there are pages left to fetch
+        let timeout = self.next_page.map(|_| Duration::ZERO);
         let mut fds = [
-            PollFd::new(cmd_receiver.fd(), PollEvents::IN),
+            PollFd::new(self.cmd_receiver.fd(), PollEvents::IN),
             PollFd::new(client.as_fd(), PollEvents::IN),
         ];
-        poll(&mut fds, None)?;
-        let (cmd_receiver_evs, client_evs) = (fds[0].revents(), fds[1].revents());
-
-        if client_evs.has_any(PollEvents::IN | PollEvents::ERR | PollEvents::HUP) {
-            Self::handle_client_events(client)?;
+        poll(&mut fds, timeout)?;
+        if fds[0].revents().has_any(PollEvents::IN) {
+            self.handle_commands(Some(client))?;
         }
-
-        if cmd_receiver_evs.has_any(PollEvents::IN) {
-            return Self::handle_client_commands(&mut Some(client), cmd_receiver, visible, connection_id, sender);
-        }
-
         Ok(())
     }
 
-    fn handle_client_events(client: &mut Client) -> Result<(), ClientError> {
-        loop {
-            match client.next_event(Some(Duration::ZERO)) {
-                Ok(Some(_event)) => {}
-                Ok(None) => break,
-                Err(e) => return Err(e),
+    fn wait_for_commands(&mut self) -> Result<(), ClientError> {
+        let mut fds = [PollFd::new(self.cmd_receiver.fd(), PollEvents::IN)];
+        // retry while hidden too - the history should be ready by the first show
+        let timeout = Duration::from_secs(if self.visible { 1 } else { 5 });
+        poll(&mut fds, Some(timeout))?;
+        if fds[0].revents().has_any(PollEvents::IN) {
+            self.handle_commands(None)?;
+        }
+        Ok(())
+    }
+
+    fn fetch_page(&mut self, client: &mut Client, before_seq: u64) -> Result<(), ClientError> {
+        let reply = client.call(&List {
+            query: None,
+            before_seq: Some(before_seq),
+            limit: Some(PAGE_LEN),
+            thumbs: true,
+        })?;
+        // events that came before the reply go first, the page is never older than them
+        while let Some(event) = Self::next_event(client.next_queued_event())? {
+            if self.publish_event(client, event)? {
+                // started over - this page is stale
+                return Ok(());
             }
         }
+        self.next_page = match reply.entries.last() {
+            Some(last) if reply.entries.len() == PAGE_LEN as usize => Some(last.seq),
+            _ => None,
+        };
+        self.ev_sender.publish(ClientEvent::Page {
+            connection_id: self.connection_id,
+            items: reply.entries.into_iter().map(HistoryItem::with_search_text).collect(),
+        })?;
         Ok(())
     }
 
-    fn handle_client_commands(
-        client: &mut Option<&mut Client>,
-        cmd_receiver: &Sub<ClientCommand>,
-        visible: &mut bool,
-        connection_id: u64,
-        sender: &Pub<ClientEvent>,
-    ) -> Result<(), ClientError> {
-        let mut shown = false;
-        let mut relist = false;
+    /// A full client queue becomes a `Cleared`: either way the history starts over.
+    fn next_event(res: Result<Option<Event>, ClientError>) -> Result<Option<Event>, ClientError> {
+        match res {
+            Err(ClientError::EventQueueFull) => Ok(Some(Event::Cleared)),
+            res => res,
+        }
+    }
+
+    /// Returns true when it started over.
+    fn publish_event(&mut self, client: &mut Client, event: Event) -> Result<bool, ClientError> {
+        let connection_id = self.connection_id;
+        let ev = match event {
+            Event::Added(m) => ClientEvent::Added {
+                connection_id,
+                item: HistoryItem::with_search_text(m.entry),
+            },
+            Event::Updated(m) => ClientEvent::Updated {
+                connection_id,
+                item: HistoryItem::with_search_text(m.entry),
+            },
+            Event::Removed(m) => ClientEvent::Removed { connection_id, id: m.id },
+            Event::SelectionChanged(m) if m.selection == EventSelection::Clipboard => ClientEvent::ClipboardChanged { connection_id, id: m.id },
+            Event::SelectionChanged(_) => return Ok(false),
+            Event::Cleared => {
+                self.reset_subscription(client)?;
+                return Ok(true);
+            }
+        };
+        self.ev_sender.publish(ev)?;
+        Ok(false)
+    }
+
+    fn handle_commands(&mut self, mut client: Option<&mut Client>) -> Result<(), ClientError> {
         let mut res = Ok(());
-        cmd_receiver.recv_all(|c| match c {
-            ClientCommand::SetVisible => {
-                *visible = true;
-                shown = true;
-            }
+        let (visible, sender) = (&mut self.visible, &self.ev_sender);
+        self.cmd_receiver.recv_all(|c| match c {
+            ClientCommand::SetVisible => *visible = true,
             ClientCommand::SetHidden => *visible = false,
             ClientCommand::Restore { id } => {
                 if res.is_ok() {
-                    res = Self::restore(client, id, sender).map(|failed| relist |= failed);
+                    res = Self::restore(client.as_deref_mut(), id, sender);
                 }
             }
             ClientCommand::Paste(req) => {
                 if res.is_ok() {
-                    res = Self::paste(client, &req);
+                    res = Self::paste(client.as_deref_mut(), &req);
                 }
             }
         });
-        res?;
-        match client {
-            Some(c) if (shown || relist) && *visible => Self::on_visible(c, connection_id, sender),
-            _ => Ok(()),
-        }
+        res
     }
 
-    /// Returns true when the daemon rejected the restore, so the shown list is refreshed.
-    fn restore(client: &mut Option<&mut Client>, id: u64, sender: &Pub<ClientEvent>) -> Result<bool, ClientError> {
-        let (restore_successful, failed) = match client {
+    fn restore(client: Option<&mut Client>, id: u64, sender: &Pub<ClientEvent>) -> Result<(), ClientError> {
+        let is_successful = match client {
             Some(c) => {
                 let req = Restore {
                     id,
@@ -247,28 +279,24 @@ impl DaemonClient {
                     mime: None,
                 };
                 match c.call(&req) {
-                    Ok(_) => (true, false),
+                    Ok(_) => true,
                     Err(ClientError::ResponseError(e)) => {
                         log_error!("Restore of entry {id} failed: {e}");
-                        (false, true)
+                        false
                     }
                     Err(e) => return Err(e),
                 }
             }
             None => {
                 log_debug!("Dropping restore of entry {id}: not connected");
-                (false, false)
+                false
             }
         };
-        sender
-            .publish(ClientEvent::Restored {
-                is_successful: restore_successful,
-            })
-            .map_err(ClientError::Io)?;
-        Ok(failed)
+        sender.publish(ClientEvent::Restored { is_successful })?;
+        Ok(())
     }
 
-    fn paste(client: &mut Option<&mut Client>, req: &Paste) -> Result<(), ClientError> {
+    fn paste(client: Option<&mut Client>, req: &Paste) -> Result<(), ClientError> {
         let Some(c) = client else {
             log_debug!("Dropping paste: not connected");
             return Ok(());

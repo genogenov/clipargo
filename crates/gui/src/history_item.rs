@@ -1,6 +1,7 @@
 use clipleaf_ipc::{protocol::v1::models::EntrySummary, search::search_text};
 
 /// A history entry as the GUI holds it: the summary and the folded text it is searched by.
+#[derive(Clone)]
 pub struct HistoryItem {
     pub summary: EntrySummary,
     pub search: Box<str>,

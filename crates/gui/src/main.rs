@@ -96,6 +96,8 @@ fn run(start: StartState) -> io::Result<gtk4::glib::ExitCode> {
         let mut state = AppState {
             con_id: 0,
             conn: ConnState::Connecting,
+            history: Vec::new(),
+            clipboard_id: None,
         };
         main.warmup();
         if start == StartState::Shown {

@@ -17,6 +17,7 @@ use crate::{
     protocol::{
         Message, Request,
         codec::{decode_body, encode_frame},
+        error::ProtocolError,
         handshake::{ErrorReply, Hello},
         header::{EventType, Header, MAX_FRAME_LEN, MAX_REQUEST_LEN, MessageType},
         v1::models::Event,
@@ -140,24 +141,13 @@ impl Client {
 
     pub fn next_event(&mut self, timeout: Option<Duration>) -> Result<Option<Event>, ClientError> {
         let start = Instant::now();
-        #[inline(always)]
-        fn construct_event(event_type: EventType, body: &[u8]) -> Result<Option<Event>, ClientError> {
-            match event_type {
-                EventType::Added => Ok(Some(Event::Added(decode_body(body)?))),
-                EventType::Updated => Ok(Some(Event::Updated(decode_body(body)?))),
-                EventType::Removed => Ok(Some(Event::Removed(decode_body(body)?))),
-                EventType::Cleared => Ok(Some(Event::Cleared)),
-                EventType::SelectionChanged => Ok(Some(Event::SelectionChanged(decode_body(body)?))),
-            }
-        }
-
         loop {
             if std::mem::take(&mut self.event_queue_full) {
                 return Err(ClientError::EventQueueFull);
             }
 
             if let Some(ev) = self.events.pop_front() {
-                return construct_event(ev.0, ev.1.as_slice());
+                return Ok(Some(decode_event(ev.0, &ev.1)?));
             }
 
             if self.poisoned {
@@ -181,6 +171,21 @@ impl Client {
                 }
             }
         }
+    }
+
+    pub fn next_queued_event(&mut self) -> Result<Option<Event>, ClientError> {
+        if std::mem::take(&mut self.event_queue_full) {
+            return Err(ClientError::EventQueueFull);
+        }
+        match self.events.pop_front() {
+            Some((event_type, body)) => Ok(Some(decode_event(event_type, &body)?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn discard_queued_events(&mut self) {
+        self.events.clear();
+        self.event_queue_full = false;
     }
 
     pub fn is_poisoned(&self) -> bool {
@@ -249,6 +254,16 @@ impl Client {
             }
         }
     }
+}
+
+fn decode_event(event_type: EventType, body: &[u8]) -> Result<Event, ProtocolError> {
+    Ok(match event_type {
+        EventType::Added => Event::Added(decode_body(body)?),
+        EventType::Updated => Event::Updated(decode_body(body)?),
+        EventType::Removed => Event::Removed(decode_body(body)?),
+        EventType::Cleared => Event::Cleared,
+        EventType::SelectionChanged => Event::SelectionChanged(decode_body(body)?),
+    })
 }
 
 impl AsFd for Client {
