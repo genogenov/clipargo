@@ -53,6 +53,6 @@ impl AsFd for IpcRequestQueue {
 
 pub fn ipc_request_channel() -> io::Result<(IpcRequestSender, IpcRequestQueue)> {
     let (tx, rx) = mpsc::channel();
-    let bell = Arc::new(EventFd::new()?);
-    Ok((IpcRequestSender { tx, signal: bell.clone() }, IpcRequestQueue { rx, signal: bell }))
+    let signal = Arc::new(EventFd::new()?);
+    Ok((IpcRequestSender { tx, signal: signal.clone() }, IpcRequestQueue { rx, signal }))
 }

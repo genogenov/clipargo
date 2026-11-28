@@ -1,20 +1,33 @@
-use std::io;
+use std::{
+    io,
+    sync::{
+        Arc,
+        mpsc::{Receiver, TryRecvError},
+    },
+};
 
 use clipleaf_core::{
-    ContentKind, log_error,
+    ContentKind,
+    ffi::event_fd::EventFd,
+    log_error,
     mime_types::{GNOME_COPIED_FILES, KDE_CUT_MARKER},
 };
 use clipleaf_ipc::protocol::{
     handshake::{ErrorCode, ErrorReply, Hello, HelloReply},
-    v1::models::{EntrySummary, FileOp, Kind, List, ListReply, Paste, Restore, Selection, Thumb, TypeSummary},
+    v1::models::{
+        Added, EntrySummary, Event, EventSelection, FileOp, Kind, List, ListReply, Paste, Removed, Restore, Selection, SelectionChanged, Subscribe,
+        SubscribeReply, Thumb, TypeSummary, Updated,
+    },
 };
 
 use crate::{
+    change_feed::{Change, ChangeFeed},
     index::{Item, SnapshotHandle},
     ipc::{
         ipc_requests::{IpcRequest, IpcRequestSender},
         message_handler::{ReplyWaitHandle, RequestMessageHandler},
     },
+    selection::SelectionHandle,
     storage::{Data, TypeMeta},
 };
 
@@ -22,15 +35,36 @@ const SUPPORTED_VERSION: u32 = 1;
 const SERVER_STRING: &str = concat!("clipleafd ", env!("CARGO_PKG_VERSION"));
 const FEATURES: [&str; 1] = ["paste"];
 
-#[derive(Clone)]
 pub struct HandlerV1 {
     snapshot: SnapshotHandle,
+    selection: SelectionHandle,
+    change_feed: Arc<ChangeFeed>,
     request_sender: IpcRequestSender,
+    subscription: Option<(Receiver<Change>, Arc<EventFd>)>,
+    thumbs: bool,
 }
 
 impl HandlerV1 {
-    pub fn new(snapshot: SnapshotHandle, request_sender: IpcRequestSender) -> Self {
-        Self { snapshot, request_sender }
+    pub fn new(snapshot: SnapshotHandle, selection: SelectionHandle, change_feed: Arc<ChangeFeed>, request_sender: IpcRequestSender) -> Self {
+        Self {
+            snapshot,
+            selection,
+            change_feed,
+            request_sender,
+            subscription: None,
+            thumbs: false,
+        }
+    }
+}
+
+impl Clone for HandlerV1 {
+    fn clone(&self) -> Self {
+        Self::new(
+            self.snapshot.clone(),
+            self.selection.clone(),
+            self.change_feed.clone(),
+            self.request_sender.clone(),
+        )
     }
 }
 
@@ -60,10 +94,11 @@ impl RequestMessageHandler for HandlerV1 {
 
         let snapshot = self.snapshot.get_clone();
 
-        let entries = snapshot
-            .items
+        let start = msg
+            .before_seq
+            .map_or(0, |before| snapshot.items.partition_point(|item| item.seq >= before));
+        let entries = snapshot.items[start..]
             .iter()
-            .skip(usize::try_from(msg.offset).unwrap_or(usize::MAX))
             .take(msg.limit.unwrap_or(100).min(100) as usize)
             .map(|item| build_summary(item, msg.thumbs));
 
@@ -97,9 +132,53 @@ impl RequestMessageHandler for HandlerV1 {
         }
         Ok(())
     }
+
+    fn subscribe(&mut self, msg: Subscribe, subscribe_signal: &Arc<EventFd>) -> SubscribeReply {
+        self.thumbs = msg.thumbs;
+        if self.subscription.is_none() {
+            self.subscription = Some((self.change_feed.subscribe(subscribe_signal), subscribe_signal.clone()));
+        }
+
+        let selection = self.selection.get();
+        SubscribeReply {
+            entries: self.snapshot.get_clone().items.len() as u64,
+            clipboard_id: selection.clipboard,
+            primary_id: selection.primary,
+        }
+    }
+
+    fn next_event(&mut self) -> Option<Event> {
+        let (changes, signal) = self.subscription.as_mut()?;
+        let change = match changes.try_recv() {
+            Ok(change) => change,
+            Err(TryRecvError::Empty) => return None,
+            // dropped by the feed for falling behind - start over with a new queue
+            Err(TryRecvError::Disconnected) => {
+                *changes = self.change_feed.subscribe(signal);
+                return Some(Event::Cleared);
+            }
+        };
+        Some(match change {
+            Change::Added(item) => Event::Added(Added {
+                entry: build_summary(&item, self.thumbs),
+            }),
+            Change::Updated(item) => Event::Updated(Updated {
+                entry: build_summary(&item, self.thumbs),
+            }),
+            Change::Removed(id) => Event::Removed(Removed { id }),
+            Change::Selection { is_primary, id } => Event::SelectionChanged(SelectionChanged {
+                selection: if is_primary {
+                    EventSelection::Primary
+                } else {
+                    EventSelection::Clipboard
+                },
+                id,
+            }),
+        })
+    }
 }
 
-fn build_summary(item: &Item, include_thumb: bool) -> EntrySummary {
+pub fn build_summary(item: &Item, include_thumb: bool) -> EntrySummary {
     let mut types = Vec::with_capacity(item.entry.types.len());
     let mut file_op = None;
     for t in &item.entry.types {
@@ -189,6 +268,7 @@ fn build_summary(item: &Item, include_thumb: bool) -> EntrySummary {
 
     EntrySummary {
         id: item.entry.id,
+        seq: item.seq,
         pinned: item.pinned,
         score: None,
         time_ms: item.time_ms,

@@ -37,7 +37,7 @@ fn ids(client: &mut Client) -> Vec<u64> {
     let reply: ListReply = client
         .call(&List {
             query: None,
-            offset: 0,
+            before_seq: None,
             limit: None,
             thumbs: false,
         })

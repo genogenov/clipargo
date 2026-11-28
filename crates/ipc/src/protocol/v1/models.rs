@@ -103,6 +103,9 @@ pub enum Formats {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct EntrySummary {
     pub id: u64,
+    /// Order key: the history is newest first by `seq` descending. Unique among live entries; it
+    /// grows when the entry moves to the top (a restore or a repeated copy), the `id` never changes.
+    pub seq: u64,
     pub time_ms: u64,
     pub pinned: bool,
     /// The entry's content types in the daemon's priority order: file lists, then the image, then
@@ -177,8 +180,7 @@ pub struct StatusReply {
 pub struct List {
     /// Case-insensitive substring search (4f); None lists everything.
     pub query: Option<String>,
-    #[serde(default)]
-    pub offset: u64,
+    pub before_seq: Option<u64>,
     /// At most 100; the daemon clamps larger values. None = 100.
     pub limit: Option<u32>,
     /// Include thumbnail JPEG bytes.
@@ -190,7 +192,7 @@ pub struct List {
 pub struct ListReply {
     #[serde(deserialize_with = "bounded_vec::bounded_vec::<_,_,1000>")]
     pub entries: Vec<EntrySummary>,
-    /// Entries matching the request in total (for paging).
+    /// Entries matching the request in total
     pub total: u64,
 }
 
@@ -243,8 +245,15 @@ pub struct Subscribe {
     pub thumbs: bool,
 }
 
+/// The state the event stream starts from - events describe changes after it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct SubscribeReply {}
+pub struct SubscribeReply {
+    /// History entries now.
+    pub entries: u64,
+    /// History entry the clipboard holds now; None when cleared or not recorded.
+    pub clipboard_id: Option<u64>,
+    pub primary_id: Option<u64>,
+}
 
 /// Types the paste shortcut into the focused app, for whatever the clipboard holds now.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -292,6 +301,15 @@ pub struct SelectionChanged {
     pub selection: EventSelection,
     /// The history entry the selection holds now; None when cleared or not recorded.
     pub id: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    Added(Added),
+    Updated(Updated),
+    Removed(Removed),
+    Cleared,
+    SelectionChanged(SelectionChanged),
 }
 
 // ---- Message types ----

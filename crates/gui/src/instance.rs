@@ -177,7 +177,7 @@ mod tests {
     }
 
     /// Everything published so far. `recv_all` starts with a blocking eventfd read, so only call
-    /// it when poll says the doorbell rang; otherwise nothing was published.
+    /// it when poll says the eventfd is readable; otherwise nothing was published.
     fn published(rx: &Sub<GuiCommand>) -> Vec<GuiCommand> {
         let mut fds = [PollFd::new(rx.fd(), PollEvents::IN)];
         let mut got = Vec::new();

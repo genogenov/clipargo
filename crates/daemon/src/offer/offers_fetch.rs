@@ -116,6 +116,7 @@ fn fetch(
                 let entry = entry.create();
                 let result: Vec<(Cow<'_, str>, u64)> = entry.types.iter().map(|op| (op.mime.mime().clone(), op.size)).collect();
 
+                let mut entry_id = None;
                 if !result.is_empty() {
                     let (done_tx, done_rx) = mpsc::sync_channel(1);
                     if let Err(e) = index_tx.send(IndexMsg::Insert {
@@ -127,9 +128,9 @@ fn fetch(
                         return JobOutcome::Failed(io::Error::other(format!("Failed to send msg to Indexer: {e}")));
                     }
                     // just as long as the index completed - one way or another.
-                    let _ = done_rx.recv();
+                    entry_id = done_rx.recv().ok();
                 }
-                return JobOutcome::Data(JobData::Fetch(result));
+                return JobOutcome::Data(JobData::Fetch { types: result, entry_id });
             }
 
             let r = match poll(&mut fds, Some(max_idle)) {
@@ -258,7 +259,7 @@ mod tests {
 
     fn fetched(outcome: JobOutcome) -> Vec<(Cow<'static, str>, u64)> {
         match outcome {
-            JobOutcome::Data(JobData::Fetch(types)) => types,
+            JobOutcome::Data(JobData::Fetch { types, .. }) => types,
             other => panic!("{other:?}"),
         }
     }

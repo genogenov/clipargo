@@ -1,10 +1,12 @@
 #![forbid(unsafe_code)]
+mod change_feed;
 mod image;
 mod index;
 mod ipc;
 mod jobs;
 mod offer;
 mod paste_engine;
+mod selection;
 mod storage;
 mod work_queue;
 
@@ -27,6 +29,7 @@ use clipleaf_ipc::protocol::{
 };
 
 use crate::{
+    change_feed::ChangeFeed,
     index::{IndexMsg, SnapshotHandle},
     ipc::{
         ipc_requests::{IpcRequest, IpcRequestQueue, ipc_request_channel},
@@ -40,6 +43,7 @@ use crate::{
         serve::{ServeJob, spawn_servers},
     },
     paste_engine::{DEFAULT_TERMINALS, PasteEngine},
+    selection::SelectionHandle,
     storage::{
         FsDataStore, MAX_ENTRY_ID,
         wal::log::{LogMsg, Restored, WriteAheadLog},
@@ -57,6 +61,7 @@ struct Daemon {
     session: WlSessionManager,
     jobs: JobList,
     snapshot: SnapshotHandle,
+    selection: SelectionHandle,
     index_tx: Sender<IndexMsg>,
     ipc_requests: IpcRequestQueue,
     paste: PasteEngine,
@@ -96,7 +101,16 @@ impl Daemon {
         spawn_servers(serve_queue.clone())?;
 
         log_debug!("Spawning index..");
-        let (index_tx, snapshot) = index::spawn_index(MAX_HISTORY_LIMIT, log_tx.clone(), restored, img_queue.clone(), store.payloads_dir())?;
+        let change_feed = Arc::new(ChangeFeed::default());
+        let selection = SelectionHandle::new(change_feed.clone());
+        let (index_tx, snapshot) = index::spawn_index(
+            MAX_HISTORY_LIMIT,
+            log_tx.clone(),
+            restored,
+            img_queue.clone(),
+            store.payloads_dir(),
+            change_feed.clone(),
+        )?;
 
         log_debug!("Spawnig Img processing threads..");
         image::spawn_workers(img_queue.clone(), index_tx.clone(), snapshot.clone())?;
@@ -112,7 +126,7 @@ impl Daemon {
         let payloads_dir = store.payloads_dir();
 
         let (ipc_tx, ipc_requests) = ipc_request_channel()?;
-        match server.start(snapshot.clone(), ipc_tx) {
+        match server.start(snapshot.clone(), selection.clone(), change_feed, ipc_tx) {
             Ok(s) => s,
             Err(err) => {
                 return Err(io::Error::new(err.kind(), format!("Failed to start IPC server: {}", err)));
@@ -126,6 +140,7 @@ impl Daemon {
             serve_queue,
             session,
             snapshot,
+            selection,
             fetch_dispatcher: FetchJobDispatcher::new(payloads_dir, index_tx.clone(), FETCH_IDLE_TIMEOUT),
             index_tx,
             ipc_requests,
@@ -159,8 +174,15 @@ impl Daemon {
                     log_debug!("Detected our offer. Skipping.");
                     return;
                 }
+
+                if is_primary {
+                    self.pending_primary_fetch = None;
+                } else {
+                    self.pending_main_fetch = None;
+                }
                 if self.seq_counter >= MAX_ENTRY_ID {
                     log_error!("entry ids exhausted ({MAX_ENTRY_ID}): not recording new copies. This is probably a bug.");
+                    self.selection.set(is_primary, None);
                     return;
                 }
                 let offered_mimes = offer.offered_mime_types();
@@ -170,27 +192,27 @@ impl Daemon {
                     .start_fetch(&mut self.session, is_primary, fetch_mimes, &mut self.jobs, self.seq_counter)
                 {
                     Ok(job_id) => {
-                        if is_primary {
-                            self.pending_primary_fetch = job_id;
-                        } else {
-                            self.pending_main_fetch = job_id;
+                        if job_id.is_none() {
+                            self.selection.set(is_primary, None);
                         }
+                        *self.pending_fetch(is_primary) = job_id;
                     }
                     Err(e) => {
                         log_error!("Failed to start fetch offer job: {e}");
+                        self.selection.set(is_primary, None);
                     }
                 }
                 self.seq_counter += 1;
             }
             None => {
+                let running = self.pending_fetch(is_primary).take();
+                self.selection.set(is_primary, None);
                 if (first_selection_event && RESTORE_ON_START) || (!first_selection_event && RESTORE_ON_CLEAR) {
                     log_debug!("Restoring last history entry");
-                    if is_primary && self.pending_primary_fetch.is_some() {
-                        self.pending_primary_restore = self.pending_primary_fetch;
-                    } else if !is_primary && self.pending_main_fetch.is_some() {
-                        self.pending_main_restore = self.pending_main_fetch;
-                    } else {
-                        self.restore_selection_with_latest(is_primary);
+                    match running {
+                        Some(job_id) if is_primary => self.pending_primary_restore = Some(job_id),
+                        Some(job_id) => self.pending_main_restore = Some(job_id),
+                        None => self.restore_selection_with_latest(is_primary),
                     }
                 }
             }
@@ -220,8 +242,9 @@ impl Daemon {
             return;
         };
 
-        // the user's pick wins over a pending restore-on-clear.
+        // the user's pick wins over a pending restore-on-clear and over the running fetch.
         self.pending_main_restore = None;
+        self.pending_main_fetch = None;
         if let Err(e) = self.data_owner.restore(&mut self.session, entry, false) {
             log_error!("Failed to restore entry {id}: {e}");
             let _ = reply.signal_reply(Err(ErrorReply {
@@ -230,6 +253,7 @@ impl Daemon {
             }));
             return;
         }
+        self.selection.set(false, Some(id));
 
         if let Err(e) = self.index_tx.send(IndexMsg::Touch {
             id,
@@ -242,11 +266,22 @@ impl Daemon {
         self.seq_counter += 1;
     }
 
+    fn pending_fetch(&mut self, is_primary: bool) -> &mut Option<JobId> {
+        if is_primary {
+            &mut self.pending_primary_fetch
+        } else {
+            &mut self.pending_main_fetch
+        }
+    }
+
     fn restore_selection_with_latest(&mut self, is_primary: bool) {
-        if let Some(item) = self.snapshot.get_clone().items.first()
-            && let Err(e) = self.data_owner.restore(&mut self.session, item.entry.clone(), is_primary)
-        {
-            log_error!("Failed to restore selection to last history entry: {e}");
+        let snapshot = self.snapshot.get_clone();
+        let Some(item) = snapshot.items.first() else {
+            return;
+        };
+        match self.data_owner.restore(&mut self.session, item.entry.clone(), is_primary) {
+            Ok(()) => self.selection.set(is_primary, Some(item.entry.id)),
+            Err(e) => log_error!("Failed to restore selection to last history entry: {e}"),
         }
     }
 }
@@ -318,7 +353,7 @@ fn run() -> io::Result<()> {
         } // our bug
 
         if job_events.has_any(PollEvents::NVAL) {
-            return Err(Error::other("job bell not open"));
+            return Err(Error::other("job efd not open"));
         }
         if ipc_events.has_any(PollEvents::NVAL) {
             return Err(Error::other("ipc request efd not open"));
@@ -326,9 +361,16 @@ fn run() -> io::Result<()> {
         if job_events.has_any(PollEvents::IN) {
             daemon.jobs.reset_wait_event()?;
             while let Some(msg) = daemon.jobs.try_next_done() {
-                // clear pending jobs and run restore if needed.
-                daemon.pending_main_fetch.take_if(|id| *id == msg.id);
-                daemon.pending_primary_fetch.take_if(|id| *id == msg.id);
+                // The selection's fetch ended: it holds the recorded entry, or nothing recorded.
+                let recorded = match &msg.result {
+                    JobResult::Done(JobOutcome::Data(JobData::Fetch { entry_id, .. })) => *entry_id,
+                    _ => None,
+                };
+                for is_primary in [false, true] {
+                    if daemon.pending_fetch(is_primary).take_if(|id| *id == msg.id).is_some() {
+                        daemon.selection.set(is_primary, recorded);
+                    }
+                }
 
                 if daemon.pending_main_restore.take_if(|id| *id == msg.id).is_some() {
                     daemon.restore_selection_with_latest(false);
@@ -338,8 +380,8 @@ fn run() -> io::Result<()> {
                 }
 
                 match msg.result {
-                    JobResult::Done(JobOutcome::Data(JobData::Fetch(fetch_result))) => {
-                        log_info!("job {}: {fetch_result:?} in {:?}", msg.id, msg.elapsed);
+                    JobResult::Done(JobOutcome::Data(JobData::Fetch { types, .. })) => {
+                        log_info!("job {}: {types:?} in {:?}", msg.id, msg.elapsed);
                     }
                     JobResult::Done(JobOutcome::Cancelled) => {
                         log_debug!("job {} cancelled", msg.id)

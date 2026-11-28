@@ -33,11 +33,11 @@ fn client(daemon: &mut Daemon) -> Client {
     Client::connect_handshake(daemon.socket(), 4096, 64 * 1024, Some(GUARD)).expect("handshake")
 }
 
-fn list(client: &mut Client, offset: u64, limit: Option<u32>, thumbs: bool) -> ListReply {
+fn list(client: &mut Client, before_seq: Option<u64>, limit: Option<u32>, thumbs: bool) -> ListReply {
     client
         .call(&List {
             query: None,
-            offset,
+            before_seq,
             limit,
             thumbs,
         })
@@ -48,7 +48,7 @@ fn list(client: &mut Client, offset: u64, limit: Option<u32>, thumbs: bool) -> L
 fn list_until(client: &mut Client, thumbs: bool, done: impl Fn(&ListReply) -> bool) -> ListReply {
     let start = Instant::now();
     loop {
-        let reply = list(client, 0, None, thumbs);
+        let reply = list(client, None, None, thumbs);
         if done(&reply) {
             return reply;
         }
@@ -79,10 +79,10 @@ fn ids(reply: &ListReply) -> Vec<u64> {
 }
 
 #[test]
-fn the_history_is_listed_newest_first_with_its_total_and_pages_by_offset_and_limit() {
+fn the_history_is_listed_newest_first_with_its_total_and_pages_by_seq_cursor_and_limit() {
     let mut daemon = Daemon::start();
     let mut client = client(&mut daemon);
-    assert_eq!(list(&mut client, 0, None, false), ListReply { entries: vec![], total: 0 });
+    assert_eq!(list(&mut client, None, None, false), ListReply { entries: vec![], total: 0 });
 
     let a = daemon.copy_new(&[(UTF8, b"first")]).id;
     let b = daemon.copy_new(&[(UTF8, b"second")]).id;
@@ -90,12 +90,15 @@ fn the_history_is_listed_newest_first_with_its_total_and_pages_by_offset_and_lim
     let all = list_until(&mut client, false, |r| r.total == 3);
     assert_eq!(ids(&all), [c, b, a]);
 
-    let page = list(&mut client, 1, Some(1), false);
+    // Each page continues below the seq of the last entry the client got.
+    let first = list(&mut client, None, Some(1), false);
+    assert_eq!((ids(&first), first.total), (vec![c], 3));
+    let page = list(&mut client, Some(first.entries[0].seq), Some(1), false);
     assert_eq!((ids(&page), page.total), (vec![b], 3));
-    let tail = list(&mut client, 2, Some(10), false);
+    let tail = list(&mut client, Some(page.entries[0].seq), Some(10), false);
     assert_eq!((ids(&tail), tail.total), (vec![a], 3));
     // Past the end: an empty page, still with the total.
-    let past = list(&mut client, 3, None, false);
+    let past = list(&mut client, Some(tail.entries[0].seq), None, false);
     assert_eq!((ids(&past), past.total), (vec![], 3));
 }
 
@@ -211,7 +214,7 @@ fn an_image_copy_lists_the_image_first_and_its_thumbnail_bytes_only_when_asked()
     assert_eq!((html.kind, &html.thumb), (Kind::Html, &None));
 
     // Without `thumbs`: the same state and sizes, no bytes.
-    let without = list(&mut client, 0, None, false);
+    let without = list(&mut client, None, None, false);
     let t = without.entries.iter().find(|e| e.id == id).unwrap().types[0].thumb.clone().unwrap();
     assert_eq!((t.state, t.width, t.src_width, t.data), (ThumbState::Ready, Some(256), Some(600), None));
 }
@@ -234,7 +237,7 @@ fn lists_pipelined_past_the_reply_backpressure_bound_are_all_answered_in_order()
     let mut conn = Conn::ready(&mut daemon);
     let list = List {
         query: None,
-        offset: 0,
+        before_seq: None,
         limit: None,
         thumbs: false,
     };
@@ -268,7 +271,7 @@ fn a_search_query_is_unavailable_and_the_connection_goes_on() {
 
     let reply = client.call(&List {
         query: Some("needle".into()),
-        offset: 0,
+        before_seq: None,
         limit: None,
         thumbs: false,
     });

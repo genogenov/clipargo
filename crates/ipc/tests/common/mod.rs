@@ -199,6 +199,7 @@ impl XorShift {
 pub fn sample_entry(id: u64) -> EntrySummary {
     EntrySummary {
         id,
+        seq: id,
         time_ms: 1_761_700_000_000 + id,
         pinned: id.is_multiple_of(2),
         types: vec![

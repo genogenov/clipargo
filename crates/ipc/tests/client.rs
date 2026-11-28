@@ -11,7 +11,7 @@ use std::{
 
 use clipleaf_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
 use clipleaf_ipc::{
-    client::{Client, Event, error::ClientError},
+    client::{Client, error::ClientError},
     protocol::{
         error::ProtocolError,
         handshake::{ErrorCode, ErrorReply, Hello},
@@ -34,7 +34,7 @@ fn status_reply(entries: u64) -> StatusReply {
 fn list() -> List {
     List {
         query: None,
-        offset: 0,
+        before_seq: None,
         limit: None,
         thumbs: false,
     }
@@ -583,7 +583,7 @@ fn oversized_request_is_rejected_locally_and_connection_stays_usable() {
     let mut c = d.connect();
     let big = List {
         query: Some("q".repeat(64 * 1024)),
-        offset: 0,
+        before_seq: None,
         limit: None,
         thumbs: false,
     };

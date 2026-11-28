@@ -148,7 +148,7 @@ impl DaemonClient {
     fn on_visible(client: &mut Client, connection_id: u64, sender: &Pub<ClientEvent>) -> Result<(), ClientError> {
         let reply = client.call(&protocol::v1::models::List {
             query: None,
-            offset: 0,
+            before_seq: None,
             limit: Some(100),
             thumbs: true,
         })?;

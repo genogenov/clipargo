@@ -19,7 +19,7 @@ use crate::{
         codec::{decode_body, encode_frame},
         handshake::{ErrorReply, Hello},
         header::{EventType, Header, MAX_FRAME_LEN, MAX_REQUEST_LEN, MessageType},
-        v1::models::{Added, Removed, SelectionChanged, Updated},
+        v1::models::Event,
     },
 };
 
@@ -29,15 +29,6 @@ const EVENT_QUEUE_MAX_LEN: usize = 1024;
 enum Incoming<'a> {
     Frame(Header, &'a [u8]),
     Consumed,
-}
-
-#[derive(Debug)]
-pub enum Event {
-    Added(Added),
-    Updated(Updated),
-    Removed(Removed),
-    Cleared,
-    SelectionChanged(SelectionChanged),
 }
 
 pub struct Client {

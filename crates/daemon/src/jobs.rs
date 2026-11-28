@@ -20,7 +20,10 @@ pub type JobId = u64;
 
 #[derive(Debug)]
 pub enum JobData {
-    Fetch(Vec<(Cow<'static, str>, u64)>),
+    Fetch {
+        types: Vec<(Cow<'static, str>, u64)>,
+        entry_id: Option<u64>,
+    },
 }
 
 #[derive(Debug)]
@@ -212,7 +215,7 @@ mod tests {
     use super::*;
 
     /// The next finished job, the way the main loop gets it: what is already queued first,
-    /// then wait for the bell. The 10 s bound only turns a hang into a failure.
+    /// then wait for the signal. The 10 s bound only turns a hang into a failure.
     fn next_done(jobs: &mut JobList) -> JobMsg {
         loop {
             if let Some(msg) = jobs.try_next_done() {
@@ -232,20 +235,28 @@ mod tests {
         if fds[0].revents().has_any(PollEvents::IN) {
             JobOutcome::Cancelled
         } else {
-            JobOutcome::Data(JobData::Fetch(Vec::new()))
+            JobOutcome::Data(JobData::Fetch {
+                types: Vec::new(),
+                entry_id: None,
+            })
         }
     }
 
     #[test]
-    fn a_finished_job_rings_the_bell_and_hands_over_its_result_once() {
+    fn a_finished_job_signals_the_main_loop_and_hands_over_its_result_once() {
         let mut jobs = JobList::new().unwrap();
         let id = jobs
-            .start("test", |_| JobOutcome::Data(JobData::Fetch(vec![("text/plain".into(), 5)])))
+            .start("test", |_| {
+                JobOutcome::Data(JobData::Fetch {
+                    types: vec![("text/plain".into(), 5)],
+                    entry_id: None,
+                })
+            })
             .unwrap();
 
         let msg = next_done(&mut jobs);
         assert_eq!(msg.id, id);
-        let JobResult::Done(JobOutcome::Data(JobData::Fetch(types))) = msg.result else {
+        let JobResult::Done(JobOutcome::Data(JobData::Fetch { types, .. })) = msg.result else {
             panic!("{:?}", msg.result);
         };
         assert_eq!(types, [("text/plain".into(), 5)]);

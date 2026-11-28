@@ -39,6 +39,7 @@ fn typed(kind: Kind, mime: &str, preview: &[u8]) -> TypeSummary {
 fn entry(types: Vec<TypeSummary>) -> EntrySummary {
     EntrySummary {
         id: 1,
+        seq: 1,
         time_ms: 0,
         pinned: false,
         types,

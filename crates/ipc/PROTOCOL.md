@@ -105,7 +105,7 @@ Rules, which keep old and new peers compatible:
 - **Unknown fields are ignored.** A newer peer may add fields freely.
 - **Version 1 fields are required** unless this document marks them optional (`T?`) or
   gives them a default (`= x`). Fields added after version 1 are always optional or defaulted.
-- **Integer ranges are fixed:** ids, sizes, offsets, times and totals are `u64`; `limit` and
+- **Integer ranges are fixed:** ids, seqs, sizes, times and totals are `u64`; `limit` and
   `file_count` are `u32`; `orientation` is `u8` (see each field in §6). On the wire any
   MessagePack integer format may carry the value (encoders write the smallest one).
   Ids stay at or below 2^53 − 1, so JSON-based and JavaScript clients can hold them exactly.
@@ -189,16 +189,19 @@ empty or its content wasn't recorded.
 
 ### `List`
 ```
-List      { query: string?, offset: u64 = 0, limit: u32?, thumbs: bool = false }
+List      { query: string?, before_seq: u64?, limit: u32?, thumbs: bool = false }
 ListReply { entries: [EntrySummary], total: u64 }
 ```
-- Entries are newest first.
+- Entries are newest first, by `seq` descending.
+- `before_seq`: the page cursor. The daemon lists only entries whose `seq` is smaller; `nul`
+  starts at the newest entry. A client pages by sending the `seq` of the last entry it got,
+  until a page has fewer than `limit` entries.
 - `limit` is at most 100. The daemon lowers larger values to 100; `nil` means 100.
-- `total` counts every entry that matches, so a client pages with `offset += entries.len()`
-  until `offset >= total` or a page comes back empty.
-- Offset paging is not a consistent snapshot: if the history changes between pages, an
-  entry can be skipped or repeated. For a consistent view, `Subscribe` first and apply events
-  on top of the pages.
+- `total` counts every entry that matches, on every page.
+- Pages are not one snapshot: between two pages, entries can be added, moved to the top or
+  removed. An entry that keeps its `seq` is never skipped (pages cover disjoint `seq` ranges);
+  an entry that moved to the top can show up twice. For a view that stays current,
+  `Subscribe` first and apply events on top of the pages (§7).
 - `query`: case-insensitive substring search over the entries' content. Results carry a
   `score`. With `nil`, the daemon lists everything. Not implemented yet: the daemon replies
   `unavailable` to any `query`.
@@ -268,21 +271,31 @@ ClearReply { removed: u64 }
 ### `Subscribe`
 ```
 Subscribe      { thumbs: bool = false }
-SubscribeReply {}
+SubscribeReply { entries: u64, clipboard_id: u64?, primary_id: u64? }
 ```
-Starts the event stream on this connection (§7). `thumbs` works as it does in `List`.
+Starts the event stream on this connection (§7). `thumbs` works as it does in `List`. The
+reply is the state the stream starts from: the number of history entries, and the entry each
+selection holds (as in `Status`); events describe changes after it. A second `Subscribe` on
+the same connection only updates `thumbs`.
 
 ### `EntrySummary`
 ```
 EntrySummary {
-  id: u64, kind: string, time_ms: u64, pinned: bool,
-  size: u64,                 // all stored types together, in bytes
-  preview: bin,              // up to 1000 characters (≤ 4000 bytes) from the start; UTF-8 for text kinds
-  types: [{ mime: string, size: u64 }],
-  thumb: Thumb?,             // images only
-  file_count: u32?,          // file lists only
-  file_op: string?,          // file lists only: "copy" | "cut"
-  score: f32?                // search results only
+  id: u64,                   // never changes
+  seq: u64,                  // order key: newest first by seq; grows when the entry moves to the top
+  time_ms: u64, pinned: bool,
+  types: [TypeSummary],      // the daemon's order: file lists, then the image, then the text
+  score: f32?,               // search results only
+  file_op: "copy"|"cut"?     // when types holds a file list
+}
+
+TypeSummary {
+  mime: string, size: u64,   // size of the stored bytes
+  kind: "text"|"html"|"markdown"|"image"|"file"|"password"|"other",
+  thumb: Thumb?,             // image kinds only
+  file_count: u32?,          // file kinds only
+  preview: bin               // the stored bytes: all of a small payload, or the first 5 KiB;
+                             // may end mid-character. Empty for image and other kinds.
 }
 
 Thumb {
@@ -321,27 +334,36 @@ How a client applies them:
   `Cleared` are applied on top of the new `List` result, as usual. A client handles it the
   same way as falling behind (below).
 - `SelectionChanged`: the selection now holds entry `id`, or `nil` when it is empty or
-  unrecorded. It is sent when a new copy has been recorded, and right away on a clear or a
-  restore.
+  unrecorded. For a new copy it is sent when the daemon has finished reading it: the
+  recorded entry, or `null` when the copy wasn't recorded.
 
 Guarantees from the daemon:
 
 - **Ordered:** events and replies on one connection arrive in the order the daemon sent them.
 - **Visible first:** an event is sent only after its change is visible to `List`.
-- **Coalesced:** the daemon sends the difference between what the client last saw and the
-  current state, not every intermediate step. A client always converges to the current
-  state, but it may never see some short-lived entries.
+- **Every change:** each change is sent as its own event, including short-lived ones (an entry
+  added and soon evicted arrives as `Added`, then `Removed`). Updates arrive in the order they
+  happened. The events of one update, such as a copy and the evictions it causes, describe one
+  new state and may come in any order: each names a different entry, so they never conflict.
+- **An entry before the selection that names it:** a `SelectionChanged` naming a new entry
+  comes after that entry's `Added` or `Updated`.
 
-Together these make the usual start-up race-free: send `Subscribe`, then `List`, and apply
-events on top of the `List` result. An event that the `List` already reflects is applied
-again, which does nothing because every event is an upsert or a remove.
+Together these make the usual start-up race-free: send `Subscribe`, then page with `List`
+(`before_seq`), and apply every frame in the order it arrives: events that arrived before a
+page's reply first, then the page. A page is never older than the events before it, and every
+change after the `SubscribeReply` produces an event, so nothing is missed; an event or a page
+that repeats what the client has is applied again, which does nothing because every event is
+an upsert or a remove.
 
 ### Falling behind
 
-If a client stops reading, the daemon doesn't keep an unbounded queue for it. The reference
-client library caps its own queue at 1024 events. When the cap is hit, it drops the queued
-events and every new one, then reports the gap once (`ClientError::EventQueueFull`). The
-client then sends `List` again and continues from that snapshot.
+If a client stops reading, the daemon doesn't keep an unbounded queue for it: it encodes no
+new events while more than 1 MiB of the connection's output is unsent, and keeps at most 1024
+changes waiting. When more arrive, the waiting ones are dropped and the client gets one
+`Cleared` instead, followed by the changes after it. The reference client library caps its
+own queue at 1024 events. When the cap is hit, it drops the queued events and every new one,
+then reports the gap once (`ClientError::EventQueueFull`). The client then sends `List` again
+and continues from that snapshot.
 
 ## 8. Error codes
 

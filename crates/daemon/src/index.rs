@@ -17,6 +17,7 @@ use clipleaf_ipc::protocol::{
 };
 
 use crate::{
+    change_feed::{Change, ChangeFeed},
     image::{ImageJob, ImageSource},
     ipc::message_handler::ReplyWaitHandle,
     storage::{
@@ -31,7 +32,7 @@ pub enum IndexMsg {
         seq: u64,
         time_ms: u64,
         entry: Entry,
-        done_signal: SyncSender<()>,
+        done_signal: SyncSender<u64>,
     },
     SetThumb {
         id: u64,
@@ -79,6 +80,7 @@ struct Index {
     log_sender: Sender<LogMsg>,
     img_queue: Arc<WorkQueue<ImageJob>>,
     payload_dir: Arc<Path>,
+    change_feed: Arc<ChangeFeed>,
 }
 
 impl Index {
@@ -116,10 +118,11 @@ impl Index {
         }
     }
 
-    fn insert(&mut self, seq: u64, time_ms: u64, mut entry: Entry, done_signal: SyncSender<()>) {
+    fn insert(&mut self, seq: u64, time_ms: u64, mut entry: Entry, done_signal: SyncSender<u64>) {
         if let Some(&id) = self.by_key.get(&entry.key) {
             // duplicate - move to front and drop the msg.
             if self.touch(id, seq, time_ms) {
+                let _ = done_signal.try_send(id);
                 return;
             }
             log_error!("Could not find id {id} in entries for duplicate - this is a bug. Inserting entry as new.")
@@ -128,6 +131,7 @@ impl Index {
         let mut items = self.current.items.clone();
         entry.commit();
         self.by_key.insert(entry.key, entry.id);
+        let entry_id = entry.id;
         let item = Item {
             seq,
             time_ms,
@@ -135,6 +139,7 @@ impl Index {
             entry: Arc::new(entry),
         };
         log_debug!("Added entry {:?}.", item);
+        let added = Change::Added(item.clone());
         let jobs: Vec<_> = self.image_jobs(&item.entry).collect();
         items.insert(
             // insert just behind the next biggest seq num.
@@ -145,6 +150,7 @@ impl Index {
             log_error!("Failed sending message to WAL: {e}");
         }
 
+        let mut changes_vec = Vec::new();
         while items.len().saturating_sub(self.pinned_count) > self.history_count_limit {
             let Some(i) = items.iter().rposition(|it| !it.pinned) else {
                 break;
@@ -157,19 +163,30 @@ impl Index {
                 self.by_key.remove(&item.entry.key);
             }
             log_debug!("Evicting stale entry: {:?}", item);
+
+            changes_vec.push(Change::Removed(item.entry.id));
             if let Err(e) = self.log_sender.send(LogMsg::Delete(item)) {
                 log_error!("Failed sending message to WAL: {e}");
             }
         }
 
+        let changes: &[Change] = {
+            if !changes_vec.is_empty() {
+                changes_vec.push(added);
+                &changes_vec
+            } else {
+                &[added]
+            }
+        };
+
         log_debug!("Total entries {:?}.", items.len());
-        self.publish(items);
+        self.publish(items, changes);
 
         for imgjob in jobs {
             log_debug!("Pushing Img processing job entry ID {} and type idx {}", imgjob.id, imgjob.type_index);
             self.img_queue.push(imgjob);
         }
-        let _ = done_signal.try_send(());
+        let _ = done_signal.try_send(entry_id);
     }
 
     fn touch(&mut self, id: u64, seq: u64, time_ms: u64) -> bool {
@@ -188,9 +205,10 @@ impl Index {
         }) {
             log_error!("Failed sending touch message to WAL: {e}");
         }
+        let change = Change::Updated(item.clone());
         items.insert(items.partition_point(|i| i.seq > item.seq), item);
         log_debug!("Total entries {:?}.", items.len());
-        self.publish(items);
+        self.publish(items, &[change]);
         true
     }
 
@@ -240,15 +258,17 @@ impl Index {
             log_error!("Failed sending message to WAL: {e}");
         }
 
-        self.publish(items);
+        let change = Change::Updated(item.clone());
+        self.publish(items, &[change]);
     }
 
-    fn publish(&mut self, items: Vec<Item>) {
+    fn publish(&mut self, items: Vec<Item>, changes: &[Change]) {
         self.current = Arc::new(Snapshot { items });
         let old = mem::replace(&mut *self.shared.get(), self.current.clone());
         // make sure to drop the old mutex guard,
         // so if there are old entries running cleanups (e.g. drop files) we do not gold the lock and snapshot.get_clone() doesnt wait except for this small swap in place.
         drop(old);
+        self.change_feed.publish(changes);
     }
 }
 
@@ -258,6 +278,7 @@ pub fn spawn_index(
     restored: Restored,
     img_queue: Arc<WorkQueue<ImageJob>>,
     payload_dir: Arc<Path>,
+    change_feed: Arc<ChangeFeed>,
 ) -> io::Result<(Sender<IndexMsg>, SnapshotHandle)> {
     let (tx, rx) = mpsc::channel();
 
@@ -273,6 +294,7 @@ pub fn spawn_index(
         log_sender: log_tx,
         img_queue,
         payload_dir,
+        change_feed,
     };
 
     thread::Builder::new().name("index".into()).spawn(move || index.run(rx))?;

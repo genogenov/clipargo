@@ -101,7 +101,7 @@ fn every_message_round_trips() {
     round_trip(
         List {
             query: Some("needle".into()),
-            offset: 100,
+            before_seq: Some(100),
             limit: Some(50),
             thumbs: true,
         },
@@ -110,7 +110,7 @@ fn every_message_round_trips() {
     round_trip(
         List {
             query: None,
-            offset: 0,
+            before_seq: None,
             limit: None,
             thumbs: false,
         },
@@ -171,7 +171,14 @@ fn every_message_round_trips() {
     round_trip(Clear { include_pinned: true }, req(R::Clear));
     round_trip(ClearReply { removed: 17 }, rep(R::Clear));
     round_trip(Subscribe { thumbs: true }, req(R::Subscribe));
-    round_trip(SubscribeReply {}, rep(R::Subscribe));
+    round_trip(
+        SubscribeReply {
+            entries: 7,
+            clipboard_id: Some(3),
+            primary_id: None,
+        },
+        rep(R::Subscribe),
+    );
     round_trip(Added { entry: sample_entry(1) }, [4, 1]);
     round_trip(Updated { entry: sample_entry(2) }, [4, 2]);
     round_trip(Removed { id: 3 }, [4, 3]);
@@ -240,7 +247,6 @@ fn empty_structs_encode_as_empty_map() {
     assert_eq!(body_of(&RestoreReply {}), [0x80]);
     assert_eq!(body_of(&PinReply {}), [0x80]);
     assert_eq!(body_of(&DeleteReply {}), [0x80]);
-    assert_eq!(body_of(&SubscribeReply {}), [0x80]);
     assert_eq!(body_of(&Cleared {}), [0x80]);
     // and decode from an empty map
     decode_body::<Status>(&[0x80]).unwrap();
@@ -336,6 +342,7 @@ struct RawType {
 #[derive(Serialize, Deserialize, Clone)]
 struct RawEntry {
     id: u64,
+    seq: u64,
     time_ms: u64,
     pinned: bool,
     types: Vec<RawType>,
@@ -420,6 +427,7 @@ test_message! {
 fn raw_entry(kind: &str, file_op: Option<&str>, thumb_state: &str) -> RawEntry {
     RawEntry {
         id: 77,
+        seq: 78,
         time_ms: 5,
         pinned: true,
         types: vec![RawType {
@@ -488,7 +496,7 @@ fn missing_defaulted_and_optional_fields_decode() {
         decode_body::<List>(&[0x80]).unwrap(),
         List {
             query: None,
-            offset: 0,
+            before_seq: None,
             limit: None,
             thumbs: false
         }
@@ -682,7 +690,7 @@ fn hostile_bodies_never_panic() {
     hostile::<List>(
         &body_of(&List {
             query: Some("q".into()),
-            offset: 1,
+            before_seq: Some(1),
             limit: Some(2),
             thumbs: true,
         }),
@@ -712,7 +720,14 @@ fn hostile_bodies_never_panic() {
     hostile::<Clear>(&body_of(&Clear { include_pinned: true }), 16);
     hostile::<ClearReply>(&body_of(&ClearReply { removed: 1 }), 17);
     hostile::<Subscribe>(&body_of(&Subscribe { thumbs: true }), 18);
-    hostile::<SubscribeReply>(&body_of(&SubscribeReply {}), 19);
+    hostile::<SubscribeReply>(
+        &body_of(&SubscribeReply {
+            entries: 1,
+            clipboard_id: Some(1),
+            primary_id: Some(2),
+        }),
+        19,
+    );
     hostile::<Added>(&body_of(&Added { entry: entry.clone() }), 20);
     hostile::<Updated>(&body_of(&Updated { entry }), 21);
     hostile::<Removed>(&body_of(&Removed { id: 1 }), 22);

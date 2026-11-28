@@ -24,13 +24,14 @@ use clipleaf_ipc::{
         error::ProtocolError,
         handshake::{ErrorCode, ErrorReply, Hello},
         header::{Header, MAX_FRAME_LEN, MAX_REQUEST_LEN, MessageType, RequestType},
-        v1::models::{List, Paste, Restore},
+        v1::models::{Cleared, Event, List, Paste, Restore, Subscribe},
     },
 };
 
 use crate::ipc::message_handler::{EncoderFn, ReplyWaitHandle, RequestMessageHandler};
 
 const MAX_BACKPRESSURE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_EVENTS_BACKPRESSURE_BYTES: usize = 1024 * 1024;
 const MAX_PENDING_REPLIES: usize = 16;
 const BUF_SHRINK_THRESHOLD: usize = 1 << 21;
 const BUF_SHRINK_SIZE: usize = 1 << 20;
@@ -78,6 +79,7 @@ where
     state: State,
     handler: T,
     reply_sink: ReplySink,
+    subscriber_signal: Option<Arc<EventFd>>,
 }
 
 impl<T: RequestMessageHandler> IpcClientConnection<T> {
@@ -97,6 +99,7 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
                 ready: Arc::new(EventFd::new()?),
                 pending: 0,
             },
+            subscriber_signal: None,
         })
     }
 
@@ -116,11 +119,18 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
             if self.out_buf.len() - self.out_pos > 0 {
                 stream_events |= PollEvents::OUT;
             }
+            let subscribe_signal = self
+                .subscriber_signal
+                .as_ref()
+                .filter(|_| self.out_buf.len() - self.out_pos < MAX_EVENTS_BACKPRESSURE_BYTES);
             let mut fds = [
                 PollFd::new(self.stream.as_fd(), stream_events),
                 PollFd::new(self.shutdown.as_fd(), PollEvents::IN),
                 PollFd::new(self.reply_sink.ready.as_fd(), PollEvents::IN),
+                // just a placeholder in case subscribe_signal is not polled
+                PollFd::new(subscribe_signal.unwrap_or(&self.reply_sink.ready).as_fd(), PollEvents::IN),
             ];
+            let polled = if subscribe_signal.is_some() { fds.len() } else { fds.len() - 1 };
             let deadline = {
                 if let State::Closing { deadline } = self.state {
                     let remaining = deadline.saturating_duration_since(Instant::now());
@@ -133,9 +143,17 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
                     None
                 }
             };
-            match poll(&mut fds, deadline) {
+            match poll(&mut fds[..polled], deadline) {
                 Ok(_) => {
-                    let (conn_ev, stop_ev, replies_ev) = (fds[0].revents(), fds[1].revents(), fds[2].revents());
+                    let (conn_ev, stop_ev, replies_ev, sub_ev) = (fds[0].revents(), fds[1].revents(), fds[2].revents(), fds[3].revents());
+                    if polled == fds.len()
+                        && sub_ev.has_any(PollEvents::IN)
+                        && let Some(ev) = &self.subscriber_signal
+                        && let Err(e) = ev.drain()
+                    {
+                        log_error!("Failed to reset the events efd: {e}. Dropping connection");
+                        break;
+                    }
                     if stop_ev.has_any(PollEvents::IN) {
                         log_debug!("Client connection exiting.");
                         break;
@@ -194,6 +212,11 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
                 }
             }
 
+            if let Err(e) = self.write_events() {
+                log_error!("Failed to encode events: {e}. Dropping connection.");
+                break;
+            }
+
             if let Err(e) = self.write_to_stream() {
                 if e.kind() != ErrorKind::BrokenPipe {
                     log_error!("Failed to write to stream: {e}. Dropping connection.");
@@ -208,6 +231,23 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
                 break;
             }
         }
+    }
+
+    fn write_events(&mut self) -> Result<(), ProtocolError> {
+        while self.subscriber_signal.is_some()
+            && self.out_buf.len() - self.out_pos < MAX_EVENTS_BACKPRESSURE_BYTES
+            && let Some(event) = self.handler.next_event()
+        {
+            let out = &mut self.out_buf;
+            match event {
+                Event::Added(m) => encode_frame(0, &m, out, MAX_FRAME_LEN)?,
+                Event::Updated(m) => encode_frame(0, &m, out, MAX_FRAME_LEN)?,
+                Event::Removed(m) => encode_frame(0, &m, out, MAX_FRAME_LEN)?,
+                Event::Cleared => encode_frame(0, &Cleared {}, out, MAX_FRAME_LEN)?,
+                Event::SelectionChanged(m) => encode_frame(0, &m, out, MAX_FRAME_LEN)?,
+            }
+        }
+        Ok(())
     }
 
     fn write_to_stream(&mut self) -> io::Result<()> {
@@ -265,7 +305,15 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
             && let Some(res) = self.reader.next_frame()
         {
             let (header, body) = res?;
-            Self::handle_frame(&mut self.out_buf, &mut self.state, &mut self.handler, &mut self.reply_sink, &header, body)?;
+            Self::handle_frame(
+                &mut self.out_buf,
+                &mut self.state,
+                &mut self.handler,
+                &mut self.reply_sink,
+                &mut self.subscriber_signal,
+                &header,
+                body,
+            )?;
             self.handle_pending_replies();
             if matches!(self.state, State::Closing { .. }) {
                 break;
@@ -291,11 +339,14 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
         state: &mut State,
         handler: &mut T,
         sink: &mut ReplySink,
+        subscriber_signal: &mut Option<Arc<EventFd>>,
         header: &Header,
         body: &[u8],
     ) -> Result<(), ProtocolError> {
         match header.msg_type {
-            MessageType::Request(request_type) => Self::handle_request(state, out_buf, handler, (header, body, request_type), sink),
+            MessageType::Request(request_type) => {
+                Self::handle_request(state, out_buf, handler, (header, body, request_type), sink, subscriber_signal)
+            }
             MessageType::Reply(_) | MessageType::Error | MessageType::Event(_) => {
                 log_warn!("Received unsupported message type: {:?}. Closing the connection.", header.msg_type);
                 Self::write_error(
@@ -335,6 +386,7 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
         handler: &mut T,
         req: (&Header, &[u8], RequestType),
         sink: &mut ReplySink,
+        subscriber_signal: &mut Option<Arc<EventFd>>,
     ) -> Result<(), ProtocolError> {
         if *state == State::AwaitHandshake && req.2 != RequestType::Hello {
             Self::write_error(out_buf, 0, ErrorCode::BadRequest, "The handshake message must be Hello.".to_string())?;
@@ -374,7 +426,9 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
                 }
                 Ok(())
             }
-            RequestType::Status => todo!(),
+            RequestType::Status | RequestType::Pin | RequestType::Delete | RequestType::Clear => {
+                Self::write_error(out_buf, req.0.req_id, ErrorCode::Unavailable, format!("{:?} is not supported yet", req.2))
+            }
             RequestType::List => {
                 if *state != State::Ready {
                     Self::write_error(
@@ -423,10 +477,38 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
 
                 Ok(())
             }
-            RequestType::Pin => todo!(),
-            RequestType::Delete => todo!(),
-            RequestType::Clear => todo!(),
-            RequestType::Subscribe => todo!(),
+            RequestType::Subscribe => {
+                if *state != State::Ready {
+                    Self::write_error(
+                        out_buf,
+                        req.0.req_id,
+                        ErrorCode::BadRequest,
+                        "Subscribe command can only be sent after handshake.".to_string(),
+                    )?;
+                    return Ok(());
+                }
+                let Ok(msg) = decode_body::<Subscribe>(req.1) else {
+                    Self::write_error(
+                        out_buf,
+                        req.0.req_id,
+                        ErrorCode::BadRequest,
+                        "Invalid or malformed Subscribe command.".to_string(),
+                    )?;
+                    return Ok(());
+                };
+                let ev = match subscriber_signal {
+                    Some(ev) => ev.clone(),
+                    None => match EventFd::new() {
+                        Ok(ev) => Arc::new(ev),
+                        Err(e) => {
+                            return Self::write_error(out_buf, req.0.req_id, ErrorCode::Internal, format!("subscribe failed: {e}"));
+                        }
+                    },
+                };
+                let reply = handler.subscribe(msg, &ev);
+                *subscriber_signal = Some(ev);
+                encode_frame(req.0.req_id, &reply, out_buf, MAX_FRAME_LEN)
+            }
             RequestType::Paste => {
                 if *state != State::Ready {
                     Self::write_error(

@@ -11,7 +11,7 @@ use clipleaf_ipc::protocol::{
     error::ProtocolError,
     handshake::{ErrorCode, ErrorReply, Hello, HelloReply},
     header::MAX_FRAME_LEN,
-    v1::models::{List, Paste, Restore},
+    v1::models::{Event, List, Paste, Restore, Subscribe, SubscribeReply},
 };
 
 pub type EncoderFn = Box<dyn FnOnce(&mut Vec<u8>) -> Result<(), ProtocolError> + Send>;
@@ -90,4 +90,8 @@ pub trait RequestMessageHandler: Send + Clone {
     fn restore(&mut self, req: Restore, reply: ReplyWaitHandle<Restore>) -> io::Result<()>;
 
     fn paste(&mut self, req: Paste, reply: ReplyWaitHandle<Paste>) -> io::Result<()>;
+
+    fn subscribe(&mut self, msg: Subscribe, subscribe_signal: &Arc<EventFd>) -> SubscribeReply;
+
+    fn next_event(&mut self) -> Option<Event>;
 }
