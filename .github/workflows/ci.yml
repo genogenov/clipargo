@@ -70,7 +70,7 @@ jobs:
           apt-get install -y --no-install-recommends build-essential pkg-config curl ca-certificates git libgtk-4-dev libgtk4-layer-shell-dev
       - name: System packages (Arch)
         if: startsWith(matrix.image, 'archlinux')
-        run: pacman -Syu --noconfirm --needed base-devel git gtk4 gtk4-layer-shell
+        run: pacman -Syu --noconfirm --needed base-devel git gtk4 gtk4-layer-shell sway
       - uses: actions/checkout@v5
       # gtk4 0.11 needs rustc >= 1.92; distro toolchains can be older (trixie ships 1.85), so use rustup
       - name: Rust toolchain
@@ -80,6 +80,10 @@ jobs:
       - run: cargo clippy -p clipleaf-default-gui --all-targets -- -D warnings
       - run: cargo clippy -p clipleaf-default-gui --release --all-targets -- -D warnings
       - run: cargo test -p clipleaf-default-gui
+      # the GTK unit tests need a display: a private headless sway, newest GTK only
+      - name: GTK tests (headless sway)
+        if: startsWith(matrix.image, 'archlinux')
+        run: crates/gui/tests/common/gtk-tests.sh
       - run: cargo build -p clipleaf-default-gui --release
       # the keybinding target must stay GTK-free (12.9 ms of library loading per press otherwise)
       - name: clipleaf-default-gui-ctl does not link GTK

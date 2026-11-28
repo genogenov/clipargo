@@ -362,3 +362,308 @@ impl ItemList {
 fn history_item(boxed: &glib::BoxedAnyObject) -> Ref<'_, HistoryItem> {
     boxed.borrow::<HistoryItem>()
 }
+
+#[cfg(test)]
+mod tests {
+    //! The list's model state after each operation: the store, the page window, the selection and
+    //! the footer. Needs a display: GTK runs on one thread of its own, initialized once, and each
+    //! test runs there. Skipped unless CLIPLEAF_GTK_TEST_DISPLAY is set (CI, `gtk-tests.sh`, which
+    //! start a private headless sway), so a plain `cargo test` never touches the desktop session.
+    //! With it set, a GTK that can't initialize fails the test. Rows that grow in over frames
+    //! (`RowStagger`) need frames, so only state that doesn't depend on ticks is checked.
+
+    use std::{
+        panic::{self, UnwindSafe},
+        sync::{OnceLock, mpsc},
+        thread,
+    };
+
+    use clipleaf_ipc::protocol::v1::models::{EntrySummary, Kind, TypeSummary};
+    use gtk4::prelude::{ButtonExt, WidgetExt};
+
+    use super::*;
+
+    type Job = Box<dyn FnOnce() + Send>;
+
+    /// The GTK thread, or None when GTK can't initialize.
+    fn gtk_thread() -> Option<&'static mpsc::Sender<Job>> {
+        static GTK: OnceLock<Option<mpsc::Sender<Job>>> = OnceLock::new();
+        GTK.get_or_init(|| {
+            let (jobs, rx) = mpsc::channel::<Job>();
+            let (ready_tx, ready) = mpsc::channel();
+            thread::Builder::new()
+                .name("gtk-tests".into())
+                .spawn(move || {
+                    let ok = gtk4::init().is_ok();
+                    ready_tx.send(ok).unwrap();
+                    if ok {
+                        for job in rx {
+                            job();
+                        }
+                    }
+                })
+                .unwrap();
+            ready.recv().unwrap().then_some(jobs)
+        })
+        .as_ref()
+    }
+
+    /// Runs `f` on the GTK thread and re-raises its panic here.
+    fn gtk_test(f: impl FnOnce() + Send + UnwindSafe + 'static) {
+        if std::env::var_os("CLIPLEAF_GTK_TEST_DISPLAY").is_none() {
+            eprintln!("skipped: CLIPLEAF_GTK_TEST_DISPLAY is not set (see gtk-tests.sh)");
+            return;
+        }
+        let gtk = gtk_thread().expect("CLIPLEAF_GTK_TEST_DISPLAY is set, but GTK can't initialize");
+        let (tx, rx) = mpsc::sync_channel(1);
+        gtk.send(Box::new(move || {
+            let _ = tx.send(panic::catch_unwind(f));
+        }))
+        .unwrap();
+        if let Err(panic) = rx.recv().expect("the GTK thread died") {
+            panic::resume_unwind(panic);
+        }
+    }
+
+    fn item(id: u64, seq: u64, text: &str) -> HistoryItem {
+        HistoryItem::with_search_text(EntrySummary {
+            id,
+            seq,
+            time_ms: 1_700_000_000_000 + seq,
+            pinned: false,
+            types: vec![TypeSummary {
+                mime: "text/plain;charset=utf-8".into(),
+                size: text.len() as u64,
+                kind: Kind::Text,
+                thumb: None,
+                file_count: None,
+                preview: text.as_bytes().to_vec(),
+            }],
+            score: None,
+            file_op: None,
+        })
+    }
+
+    /// Entries with id = seq and the text "entry <id>", newest first.
+    fn items(newest: u64, oldest: u64) -> Vec<HistoryItem> {
+        (oldest..=newest).rev().map(|i| item(i, i, &format!("entry {i}"))).collect()
+    }
+
+    fn ids_of(model: &impl glib::prelude::IsA<gio::ListModel>) -> Vec<u64> {
+        let model = model.as_ref();
+        (0..model.n_items())
+            .map(|i| {
+                let boxed = model.item(i).and_downcast::<glib::BoxedAnyObject>().unwrap();
+                history_item(&boxed).summary.id
+            })
+            .collect()
+    }
+
+    fn range(newest: u64, oldest: u64) -> Vec<u64> {
+        (oldest..=newest).rev().collect()
+    }
+
+    /// The store, newest first.
+    fn stored(list: &ItemList) -> Vec<u64> {
+        ids_of(&list.item_list)
+    }
+
+    /// The rows of the current page.
+    fn page_rows(list: &ItemList) -> Vec<u64> {
+        ids_of(&list.item_page_slice)
+    }
+
+    fn label(list: &ItemList) -> String {
+        list.pages.count_label.label().to_string()
+    }
+
+    /// Page buttons shown, and how many of them can be picked.
+    fn page_buttons(list: &ItemList) -> (usize, usize) {
+        let mut child = list.pages.paginator.root.first_child();
+        let (mut shown, mut pickable) = (0, 0);
+        while let Some(widget) = child {
+            if let Some(button) = widget.downcast_ref::<gtk4::Button>()
+                && button.label().is_some_and(|l| l.parse::<u32>().is_ok())
+                && button.is_visible()
+            {
+                shown += 1;
+                pickable += usize::from(button.is_sensitive());
+            }
+            child = widget.next_sibling();
+        }
+        (shown, pickable)
+    }
+
+    fn preview(list: &ItemList, pos: u32) -> Vec<u8> {
+        let boxed = list.item_list.item(pos).and_downcast::<glib::BoxedAnyObject>().unwrap();
+        history_item(&boxed).summary.types[0].preview.clone()
+    }
+
+    #[test]
+    fn pages_are_appended_below_in_order_and_counted() {
+        gtk_test(|| {
+            let list = ItemList::new();
+            list.append_page(items(5, 3), 2);
+            list.append_page(items(2, 1), 0);
+            assert_eq!(stored(&list), [5, 4, 3, 2, 1]);
+            assert_eq!(label(&list), "5 items");
+            assert_eq!(list.selected_id(), Some(5));
+        });
+    }
+
+    #[test]
+    fn a_new_newest_entry_is_inserted_at_the_top() {
+        gtk_test(|| {
+            let list = ItemList::new();
+            list.append_page(items(3, 1), 0);
+            list.upsert(item(4, 4, "new"));
+            assert_eq!(stored(&list), [4, 3, 2, 1]);
+            assert_eq!(label(&list), "4 items");
+        });
+    }
+
+    #[test]
+    fn an_entry_whose_seq_grew_moves_to_the_top() {
+        gtk_test(|| {
+            let list = ItemList::new();
+            list.append_page(items(3, 1), 0);
+            list.upsert(item(1, 9, "entry 1"));
+            assert_eq!(stored(&list), [1, 3, 2]);
+            assert_eq!(label(&list), "3 items");
+        });
+    }
+
+    #[test]
+    fn an_update_with_the_same_seq_replaces_the_entry_in_place() {
+        gtk_test(|| {
+            let list = ItemList::new();
+            list.append_page(items(3, 1), 0);
+            list.upsert(item(2, 2, "replaced"));
+            assert_eq!(stored(&list), [3, 2, 1]);
+            assert_eq!(preview(&list, 1), b"replaced");
+        });
+    }
+
+    #[test]
+    fn removing_an_unknown_id_changes_nothing_and_a_known_one_is_removed() {
+        gtk_test(|| {
+            let list = ItemList::new();
+            list.append_page(items(3, 1), 0);
+            list.remove(99);
+            assert_eq!(stored(&list), [3, 2, 1]);
+            list.remove(2);
+            assert_eq!(stored(&list), [3, 1]);
+            assert_eq!(label(&list), "2 items");
+            // An id that is gone is unknown again.
+            list.remove(2);
+            assert_eq!(stored(&list), [3, 1]);
+        });
+    }
+
+    #[test]
+    fn with_250_entries_there_are_3_pages_and_a_page_past_the_end_shows_the_last_one() {
+        gtk_test(|| {
+            let list = ItemList::new();
+            list.append_page(items(250, 151), 150);
+            list.append_page(items(150, 51), 50);
+            list.append_page(items(50, 1), 0);
+            assert_eq!(page_rows(&list), range(250, 151));
+            assert_eq!(page_buttons(&list), (3, 3));
+
+            list.set_page(1);
+            assert_eq!(list.pages.current(), 1);
+            assert_eq!(page_rows(&list), range(150, 51), "entries 101-200");
+            assert_eq!(list.selected_id(), Some(150), "the page's top row");
+            assert_eq!(label(&list), "101-200 of 250");
+
+            list.set_page(99);
+            assert_eq!(list.pages.current(), 2);
+            assert_eq!(page_rows(&list), range(50, 1));
+            assert_eq!(list.selected_id(), Some(50));
+            assert_eq!(label(&list), "201-250 of 250");
+        });
+    }
+
+    #[test]
+    fn when_the_last_page_empties_the_previous_page_is_shown_with_its_top_row_selected() {
+        gtk_test(|| {
+            let list = ItemList::new();
+            list.append_page(items(250, 1), 0);
+            list.set_page(2);
+            for id in 1..50 {
+                list.remove(id);
+            }
+            assert_eq!((list.pages.current(), page_rows(&list)), (2, vec![50]));
+            list.remove(50);
+            assert_eq!(list.pages.current(), 1);
+            assert_eq!(page_rows(&list), range(150, 51));
+            assert_eq!(list.selected_id(), Some(150));
+            assert_eq!(page_buttons(&list), (2, 2));
+        });
+    }
+
+    #[test]
+    fn reset_empties_the_list_and_goes_back_to_page_0() {
+        gtk_test(|| {
+            let list = ItemList::new();
+            list.append_page(items(250, 1), 0);
+            list.set_page(2);
+            list.reset();
+            assert_eq!((stored(&list), list.pages.current()), (vec![], 0));
+            assert_eq!(list.item_page_slice.offset(), 0);
+            assert!(list.empty_label.is_visible() && !list.list_window.is_visible());
+            assert_eq!(list.empty_label.label(), "No history yet");
+
+            // The next history starts on its first page.
+            list.append_page(items(120, 1), 0);
+            assert_eq!(page_rows(&list), range(120, 21));
+            assert_eq!(list.selected_id(), Some(120));
+        });
+    }
+
+    #[test]
+    fn a_search_goes_back_to_page_0_and_counts_its_matches_among_the_loaded_entries() {
+        gtk_test(|| {
+            let list = ItemList::new();
+            list.append_page(items(250, 1), 0);
+            list.set_page(2);
+            // "entry 2", "entry 20"-"entry 29", "entry 200"-"entry 250"
+            list.set_query("entry 2");
+            assert_eq!((list.pages.current(), list.item_page_slice.offset()), (0, 0));
+            assert_eq!(label(&list), "62 of 250");
+            assert_eq!(page_rows(&list)[..3], [250, 249, 248]);
+            assert_eq!(list.selected_id(), Some(250));
+            assert_eq!(page_buttons(&list), (0, 0));
+        });
+    }
+
+    #[test]
+    fn a_paged_history_is_labeled_with_the_shown_range_and_a_grouped_total() {
+        gtk_test(|| {
+            let list = ItemList::new();
+            list.append_page(items(250, 1), 0);
+            assert_eq!(label(&list), "1-100 of 250");
+
+            let big = ItemList::new();
+            big.append_page(items(1300, 1201), 1134);
+            assert_eq!(label(&big), "1-100 of 1,234");
+        });
+    }
+
+    #[test]
+    fn entries_not_fetched_yet_count_as_pages_that_cannot_be_picked_yet() {
+        gtk_test(|| {
+            let list = ItemList::new();
+            list.append_page(items(250, 151), 150);
+            assert_eq!(label(&list), "1-100 of 250");
+            assert_eq!(page_buttons(&list), (3, 1));
+            list.set_page(1);
+            assert_eq!(list.pages.current(), 0, "only fetched pages can be shown");
+
+            list.append_page(items(150, 51), 50);
+            assert_eq!(page_buttons(&list), (3, 2));
+            list.set_page(1);
+            assert_eq!(page_rows(&list), range(150, 51));
+        });
+    }
+}

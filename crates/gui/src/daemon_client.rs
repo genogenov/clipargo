@@ -332,3 +332,341 @@ pub fn spawn_client_worker(client: DaemonClient) -> io::Result<JoinHandle<()>> {
         client.run();
     })
 }
+
+#[cfg(test)]
+mod tests {
+    //! The worker against a fake daemon on a Unix socket in a temp dir, speaking the real codec.
+    //! After the handshake the test thread drives both ends: the fake daemon's frames are
+    //! written before the worker's call, which reads them from the socket.
+
+    use std::{
+        io::Write,
+        os::unix::net::{UnixListener, UnixStream},
+        path::PathBuf,
+        sync::{
+            atomic::{AtomicU32, Ordering},
+            mpsc,
+        },
+        thread,
+        time::Duration,
+    };
+
+    use clipleaf_ipc::{
+        frame::frame_reader::FrameReader,
+        protocol::{
+            Message,
+            codec::{decode_body, encode_frame},
+            handshake::{Hello, HelloReply},
+            header::MAX_FRAME_LEN,
+            v1::models::{Added, Cleared, EntrySummary, Kind, ListReply, Removed, SubscribeReply, TypeSummary, Updated},
+        },
+    };
+
+    use super::*;
+
+    /// Hang guard for the fake daemon's blocking reads.
+    const GUARD: Duration = Duration::from_secs(5);
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            static N: AtomicU32 = AtomicU32::new(0);
+            // Short: the socket path must fit in sun_path.
+            let path = std::env::temp_dir().join(format!("cl-gui-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn frame<T: Message>(req_id: u32, msg: &T) -> Vec<u8> {
+        let mut buf = Vec::new();
+        encode_frame(req_id, msg, &mut buf, MAX_FRAME_LEN).unwrap();
+        buf
+    }
+
+    /// The daemon end of the worker's connection.
+    struct Peer {
+        stream: UnixStream,
+        reader: FrameReader,
+    }
+
+    impl Peer {
+        fn recv<T: Message>(&mut self) -> (u32, T) {
+            loop {
+                if let Some(res) = self.reader.next_frame() {
+                    let (h, body) = res.expect("a frame from the worker");
+                    assert_eq!(h.msg_type, T::TYPE);
+                    return (h.req_id, decode_body::<T>(body).unwrap());
+                }
+                assert!(
+                    self.reader.fill_from(&mut self.stream).expect("read (hang guard?)") > 0,
+                    "the worker hung up"
+                );
+            }
+        }
+
+        fn send(&mut self, bytes: &[u8]) {
+            self.stream.write_all(bytes).unwrap();
+        }
+    }
+
+    struct Fixture {
+        worker: DaemonClient,
+        client: Client,
+        peer: Peer,
+        events: Sub<ClientEvent>,
+        commands: Pub<ClientCommand>,
+        _dir: TempDir,
+    }
+
+    /// A worker connected through its own `connect` (handshake, `Subscribe`): it is paging from
+    /// the top, and the next request id is 3.
+    fn connected() -> Fixture {
+        let dir = TempDir::new();
+        let path = dir.0.join("d.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let daemon = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(GUARD)).unwrap();
+            let mut peer = Peer {
+                stream,
+                reader: FrameReader::new(4096, MAX_FRAME_LEN as usize),
+            };
+            let (id, _) = peer.recv::<Hello>();
+            let mut out = frame(
+                id,
+                &HelloReply {
+                    version: 1,
+                    features: vec![],
+                    daemon: Some("fake".into()),
+                },
+            );
+            out.extend(frame(
+                id + 1,
+                &SubscribeReply {
+                    entries: 10,
+                    clipboard_id: None,
+                    primary_id: None,
+                },
+            ));
+            peer.send(&out);
+            peer
+        });
+        let (commands, cmd_receiver) = pubsub::channel(8).unwrap();
+        let (ev_sender, events) = pubsub::channel(4096).unwrap();
+        let mut worker = DaemonClient {
+            connection_id: 0,
+            cmd_receiver,
+            ev_sender,
+            socket_path: path,
+            visible: false,
+            next_page: None,
+            connect_error: None,
+        };
+        let client = worker.connect().unwrap().expect("connected");
+        let mut peer = daemon.join().unwrap();
+        let (id, sub) = peer.recv::<Subscribe>();
+        assert_eq!((id, sub.thumbs), (2, true));
+        assert_eq!(worker.next_page, Some(u64::MAX));
+        Fixture {
+            worker,
+            client,
+            peer,
+            events,
+            commands,
+            _dir: dir,
+        }
+    }
+
+    fn entry(id: u64, seq: u64) -> EntrySummary {
+        EntrySummary {
+            id,
+            seq,
+            time_ms: 1_700_000_000_000 + seq,
+            pinned: false,
+            types: vec![TypeSummary {
+                mime: "text/plain;charset=utf-8".into(),
+                size: 5,
+                kind: Kind::Text,
+                thumb: None,
+                file_count: None,
+                preview: format!("e{id}s{seq}").into_bytes(),
+            }],
+            score: None,
+            file_op: None,
+        }
+    }
+
+    /// A page of entries with id = seq, newest first.
+    fn page(req_id: u32, seqs: &[u64], remaining: u64) -> Vec<u8> {
+        frame(
+            req_id,
+            &ListReply {
+                entries: seqs.iter().map(|&s| entry(s, s)).collect(),
+                total: seqs.len() as u64 + remaining,
+                remaining,
+            },
+        )
+    }
+
+    /// What the worker published so far, as short strings.
+    fn published(events: &Sub<ClientEvent>) -> Vec<String> {
+        let mut out = Vec::new();
+        events.recv_all(|ev| {
+            out.push(match ev {
+                ClientEvent::Connected { connection_id, .. } => format!("Connected {connection_id}"),
+                ClientEvent::Disconnected => "Disconnected".into(),
+                ClientEvent::Reset { connection_id } => format!("Reset {connection_id}"),
+                ClientEvent::Page { items, remaining, .. } => {
+                    let ids: Vec<String> = items.iter().map(|i| i.summary.id.to_string()).collect();
+                    format!("Page [{}] +{remaining}", ids.join(" "))
+                }
+                ClientEvent::Added { item, .. } => format!("Added {}@{}", item.summary.id, item.summary.seq),
+                ClientEvent::Updated { item, .. } => format!("Updated {}@{}", item.summary.id, item.summary.seq),
+                ClientEvent::Removed { id, .. } => format!("Removed {id}"),
+                ClientEvent::Restored { is_successful } => format!("Restored {is_successful}"),
+            })
+        });
+        out
+    }
+
+    #[test]
+    fn changes_to_entries_a_page_still_has_to_bring_are_dropped_and_the_page_brings_them_once() {
+        let mut f = connected();
+        // Before the first page every entry is still to come.
+        let mut out = frame(0, &Added { entry: entry(9, 9) });
+        out.extend(page(3, &[10, 9, 8], 7));
+        f.peer.send(&out);
+        f.worker.fetch_page(&mut f.client, u64::MAX).unwrap();
+        let (_, list) = f.peer.recv::<List>();
+        assert_eq!((list.before_seq, list.limit, list.thumbs), (Some(u64::MAX), Some(PAGE_LEN), true));
+        assert_eq!(f.worker.next_page, Some(8));
+
+        // A same-seq Updated of an unfetched entry (a thumbnail, say) is left to its page; a new
+        // entry and a fetched one moved to the top are above the cursor and go through.
+        let mut out = frame(0, &Updated { entry: entry(5, 5) });
+        out.extend(frame(0, &Added { entry: entry(11, 11) }));
+        out.extend(frame(0, &Updated { entry: entry(9, 12) }));
+        out.extend(page(4, &[7, 6, 5, 4, 3, 2, 1], 0));
+        f.peer.send(&out);
+        f.worker.fetch_page(&mut f.client, 8).unwrap();
+        assert_eq!(f.peer.recv::<List>().1.before_seq, Some(8));
+        assert_eq!(f.worker.next_page, None);
+
+        // Once every page is in, nothing is left to a page.
+        let ev = Event::Updated(Updated { entry: entry(2, 2) });
+        assert!(!f.worker.publish_event(&mut f.client, ev).unwrap());
+        assert_eq!(
+            published(&f.events),
+            [
+                "Connected 1",
+                "Reset 1",
+                "Page [10 9 8] +7",
+                "Added 11@11",
+                "Updated 9@12",
+                "Page [7 6 5 4 3 2 1] +0",
+                "Updated 2@2",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_event_read_with_the_last_page_is_published_without_more_socket_activity() {
+        let Fixture {
+            mut worker,
+            mut client,
+            mut peer,
+            events,
+            commands,
+            _dir,
+        } = connected();
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        // Answers the page with the reply and an event in one write. Wakes the worker after GUARD
+        // only so a worker that waits for more fails instead of hanging.
+        let daemon = thread::spawn(move || {
+            let (id, _) = peer.recv::<List>();
+            let mut out = page(id, &[2, 1], 0);
+            out.extend(frame(0, &Added { entry: entry(3, 3) }));
+            peer.send(&out);
+            let woken = done_rx.recv_timeout(GUARD).is_err();
+            if woken {
+                peer.send(&frame(0, &Removed { id: 999 }));
+            }
+            (peer, woken)
+        });
+        worker.run_cycle(&mut client).unwrap();
+        let _ = done_tx.send(());
+        let (_peer, woken) = daemon.join().unwrap();
+        assert!(!woken, "the worker waited for socket activity with an event already read");
+
+        // The next turn publishes it (a command wakes that turn's wait).
+        commands.publish(ClientCommand::SetVisible).unwrap();
+        worker.run_cycle(&mut client).unwrap();
+        assert_eq!(published(&events), ["Connected 1", "Reset 1", "Page [2 1] +0", "Added 3@3"]);
+    }
+
+    #[test]
+    fn a_cleared_while_paging_starts_over_from_the_top_and_drops_the_stale_page() {
+        let mut f = connected();
+        f.peer.send(&page(3, &[10, 9, 8], 7));
+        f.worker.fetch_page(&mut f.client, u64::MAX).unwrap();
+        f.peer.recv::<List>();
+
+        // Cleared before the next page's reply, and the reply to the Subscribe the worker sends.
+        let mut out = frame(0, &Cleared {});
+        out.extend(page(4, &[7, 6, 5], 4));
+        out.extend(frame(
+            5,
+            &SubscribeReply {
+                entries: 2,
+                clipboard_id: None,
+                primary_id: None,
+            },
+        ));
+        f.peer.send(&out);
+        f.worker.fetch_page(&mut f.client, 8).unwrap();
+        assert_eq!(f.peer.recv::<List>().1.before_seq, Some(8));
+        assert_eq!(f.peer.recv::<Subscribe>(), (5, Subscribe { thumbs: true }));
+        assert_eq!(f.worker.next_page, Some(u64::MAX));
+
+        f.peer.send(&page(6, &[12, 11], 0));
+        f.worker.fetch_page(&mut f.client, f.worker.next_page.unwrap()).unwrap();
+        assert_eq!(f.peer.recv::<List>().1.before_seq, Some(u64::MAX));
+        assert_eq!(
+            published(&f.events),
+            ["Connected 1", "Reset 1", "Page [10 9 8] +7", "Reset 1", "Page [12 11] +0"]
+        );
+    }
+
+    #[test]
+    fn a_full_client_queue_starts_over_like_cleared() {
+        let mut f = connected();
+        let mut out = Vec::new();
+        for id in 0..1025 {
+            out.extend(frame(0, &Removed { id }));
+        }
+        out.extend(page(3, &[10, 9, 8], 7));
+        out.extend(frame(
+            4,
+            &SubscribeReply {
+                entries: 3,
+                clipboard_id: None,
+                primary_id: None,
+            },
+        ));
+        f.peer.send(&out);
+        f.worker.fetch_page(&mut f.client, u64::MAX).unwrap();
+        f.peer.recv::<List>();
+        assert_eq!(f.peer.recv::<Subscribe>().0, 4);
+        assert_eq!(f.worker.next_page, Some(u64::MAX));
+        assert_eq!(published(&f.events), ["Connected 1", "Reset 1", "Reset 1"]);
+    }
+}

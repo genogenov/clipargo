@@ -682,3 +682,103 @@ fn event_read_ahead_by_call_is_queued_without_fd_readiness() {
     drop(c);
     d.join();
 }
+
+// ---- Queued events only ----
+
+#[test]
+fn next_queued_event_returns_the_events_a_call_read_in_order_and_never_reads_the_socket() {
+    let (go_tx, go_rx) = mpsc::channel::<()>();
+    let (sent_tx, sent_rx) = mpsc::channel::<()>();
+    let d = Daemon::spawn(move |mut p| {
+        p.handshake();
+        let (id, _) = p.recv_msg::<Status>();
+        let mut batch = frame(0, &Removed { id: 1 });
+        batch.extend(frame(0, &Removed { id: 2 }));
+        batch.extend(frame(id, &status_reply(1)));
+        p.send_raw(&batch);
+        // Only after the call returned: this one is in the socket, not in the client's queue.
+        go_rx.recv().unwrap();
+        p.send(0, &Removed { id: 3 });
+        sent_tx.send(()).unwrap();
+        p.wait_close();
+    });
+    let mut c = d.connect();
+    c.call(&Status {}).unwrap();
+    go_tx.send(()).unwrap();
+    sent_rx.recv().unwrap();
+
+    assert_eq!(expect_removed(c.next_queued_event().map(|e| e.expect("queued"))), 1);
+    assert_eq!(expect_removed(c.next_queued_event().map(|e| e.expect("queued"))), 2);
+    assert!(matches!(c.next_queued_event(), Ok(None)));
+    assert!(fd_readable(&c), "next_queued_event read the socket");
+    assert_eq!(expect_removed(next(&mut c)), 3);
+    drop(c);
+    d.join();
+}
+
+#[test]
+fn a_full_queue_is_reported_once_by_next_queued_event_with_nothing_queued_after_it() {
+    let d = Daemon::spawn(|mut p| {
+        p.handshake();
+        let (id, _) = p.recv_msg::<Status>();
+        let mut batch = Vec::new();
+        for i in 0..1025 {
+            batch.extend(frame(0, &Removed { id: i }));
+        }
+        batch.extend(frame(id, &status_reply(1)));
+        p.send_raw(&batch);
+        p.wait_close();
+    });
+    let mut c = d.connect();
+    c.call(&Status {}).unwrap();
+    assert!(matches!(c.next_queued_event(), Err(ClientError::EventQueueFull)));
+    assert!(
+        matches!(c.next_queued_event(), Ok(None)),
+        "reported twice, or the dropped events resurfaced"
+    );
+    assert!(matches!(c.next_event(Some(Duration::ZERO)), Ok(None)));
+    drop(c);
+    d.join();
+}
+
+#[test]
+fn discard_queued_events_drops_the_queue_and_the_full_flag_and_later_events_still_arrive() {
+    let d = Daemon::spawn(|mut p| {
+        p.handshake();
+        // A few queued events, discarded.
+        let (id, _) = p.recv_msg::<Status>();
+        let mut batch = frame(0, &Removed { id: 1 });
+        batch.extend(frame(0, &Removed { id: 2 }));
+        batch.extend(frame(id, &status_reply(1)));
+        p.send_raw(&batch);
+        // An overflow, discarded.
+        let (id, _) = p.recv_msg::<Status>();
+        let mut batch = Vec::new();
+        for i in 0..1100 {
+            batch.extend(frame(0, &Removed { id: i }));
+        }
+        batch.extend(frame(id, &status_reply(2)));
+        p.send_raw(&batch);
+        // After the discard.
+        let (id, _) = p.recv_msg::<Status>();
+        let mut batch = frame(0, &Removed { id: 4242 });
+        batch.extend(frame(id, &status_reply(3)));
+        p.send_raw(&batch);
+        p.wait_close();
+    });
+    let mut c = d.connect();
+    c.call(&Status {}).unwrap();
+    c.discard_queued_events();
+    assert!(matches!(c.next_queued_event(), Ok(None)));
+
+    c.call(&Status {}).unwrap();
+    c.discard_queued_events();
+    assert!(matches!(c.next_queued_event(), Ok(None)), "the full flag survived the discard");
+    assert!(matches!(c.next_event(Some(Duration::ZERO)), Ok(None)));
+
+    c.call(&Status {}).unwrap();
+    assert_eq!(expect_removed(c.next_queued_event().map(|e| e.expect("queued"))), 4242);
+    assert!(matches!(c.next_queued_event(), Ok(None)));
+    drop(c);
+    d.join();
+}
