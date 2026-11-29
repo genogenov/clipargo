@@ -54,7 +54,8 @@ Inspired by [wl-clipboard](https://github.com/bugaevc/wl-clipboard).
   - [x] Live updates while open
   - [x] Pin, delete and clear: pinned entries on top, keyboard shortcuts, a confirmation before clearing
   - [ ] Switch between an entry's types (text, image, files) and restore only the one shown
-  - [ ] Full CSS theming: documented element names, live reload
+  - [x] Documented CSS classes, states and colour variables
+  - [ ] Live reload of `style.css`
 - [ ] TUI: the same actions in any terminal
 - [ ] `clipleafctl`: control from scripts and dmenu-style pickers (fuzzel, rofi, wofi)
 - [ ] `clipleaf-copy --file`, automatic MIME type detection, several pastes at once
@@ -123,7 +124,7 @@ A pop-up that stays running hidden and appears instantly on a keybinding. Bind t
 bind = SUPER, V, exec, clipleaf-default-gui-ctl toggle   # Hyprland
 ```
 
-`clipleaf-default-gui-ctl [show|hide|toggle]` (no argument = toggle). Esc or a click outside the pop-up closes it. Pick an entry with a click, or with the arrow keys and Enter: it goes back on the clipboard, the pop-up closes, and the daemon pastes it into the app that had focus. Styles can be overridden in `$XDG_CONFIG_HOME/clipleaf-default-gui/style.css` (or `~/.config/clipleaf-default-gui/style.css`).
+`clipleaf-default-gui-ctl [show|hide|toggle]` (no argument = toggle). Esc or a click outside the pop-up closes it. Pick an entry with a click, or with the arrow keys and Enter: it goes back on the clipboard, the pop-up closes, and the daemon pastes it into the app that had focus. Styles can be overridden in `$XDG_CONFIG_HOME/clipleaf-default-gui/style.css` (or `~/.config/clipleaf-default-gui/style.css`): see [crates/gui/STYLING.md](crates/gui/STYLING.md) for the class names, states and colour variables.
 
 ### Auto-paste
 

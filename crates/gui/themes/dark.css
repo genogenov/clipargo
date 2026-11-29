@@ -1,0 +1,14 @@
+/* clipleaf dark: copy into ~/.config/clipleaf-default-gui/style.css */
+
+:root {
+    --clipleaf-bg-color: #282c34;
+    --clipleaf-fg-color: #e3e6eb;
+    --clipleaf-dim-fg-color: #a3abb8;
+    --clipleaf-faint-fg-color: #8a93a3;
+    --clipleaf-surface-color: #323844;
+    --clipleaf-accent-color: #33ccff;
+    --clipleaf-selected-bg-color: alpha(var(--clipleaf-accent-color), 0.18);
+    --clipleaf-destructive-color: #f2777a;
+    --clipleaf-shadow-color: alpha(black, 0.45);
+    --clipleaf-dimming-color: alpha(black, 0.5);
+}

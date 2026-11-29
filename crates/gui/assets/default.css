@@ -1,7 +1,24 @@
-window.clipleaf-backdrop {
+/* Names and states are documented in STYLING.md. Classes starting with `_` are internal.
+   The look: a light card with an aqua accent - themes/dark.css is its dark twin. */
+
+:root {
+    --clipleaf-bg-color: #f6f8fa;
+    --clipleaf-fg-color: #1f2329;
+    --clipleaf-dim-fg-color: #565f6b;
+    --clipleaf-faint-fg-color: #68717e;
+    --clipleaf-surface-color: #ffffff;
+    --clipleaf-accent-color: #0080ad;
+    --clipleaf-selected-bg-color: alpha(#0670b8, 0.14);
+    --clipleaf-destructive-color: #c62828;
+    --clipleaf-shadow-color: alpha(black, 0.18);
+    --clipleaf-dimming-color: alpha(black, 0.3);
+}
+
+window.clipleaf-window {
     background: transparent;
 }
 
+/* Every tooltip is our own .clipleaf-tooltip label, which draws the bubble. */
 tooltip {
     background: none;
     border: none;
@@ -9,17 +26,27 @@ tooltip {
     padding: 0;
 }
 
+.clipleaf-tooltip {
+    background-color: var(--clipleaf-surface-color);
+    color: var(--clipleaf-fg-color);
+    border: 1px solid alpha(var(--clipleaf-fg-color), 0.15);
+    border-radius: 6px;
+    padding: 4px 8px;
+}
+
 /* ---- Card ---- */
 
-.clipleaf-main-card {
-    background: #1e1e2e;
-    color: #cdd6f4;
-    border: 1px solid alpha(#cdd6f4, 0.08);
-    border-radius: 12px;
-    padding: 5px;
+.clipleaf-card {
+    background: var(--clipleaf-bg-color);
+    color: var(--clipleaf-fg-color);
+    /* the edge is a shadow, not a border: a 1px border moves everything inside by 1.5 device
+       pixels at a 1.5 scale, so edges inside fall between pixels */
+    border: none;
+    border-radius: 10px;
+    padding: 6px;
     min-width: 380px;
     min-height: 460px;
-    box-shadow: 0 8px 24px alpha(black, 0.45);
+    box-shadow: 0 0 0 1px alpha(var(--clipleaf-fg-color), 0.12), 0 8px 24px var(--clipleaf-shadow-color);
 }
 
 .clipleaf-header {
@@ -28,128 +55,161 @@ tooltip {
 
 /* ---- Search ---- */
 
-/* Collapsed: slid up out of its clipping box and faded out. The slide distance (a negative
-   margin-top of the entry's height) is measured and added at startup. */
+/* Flat: the placeholder is the "type to search" hint, and typing never changes the look. */
 .clipleaf-search-field {
-    opacity: 1;
-    transition: margin-top 50ms ease-out, opacity 50ms ease-out;
+    color: var(--clipleaf-fg-color);
+    background: none;
+    border: none;
+    box-shadow: none;
+    outline: none;
+    caret-color: var(--clipleaf-accent-color);
 }
 
-.clipleaf-search-field.collapsed {
-    opacity: 0;
+/* No cursor until you type or click the field. */
+.clipleaf-search-field._idle {
+    caret-color: transparent;
 }
 
-/* Collapsed while the pop-up is hidden: no transition left to play on the next show. */
-.clipleaf-search-field.instant {
+/* A border in the accent once you type or click - an inset shadow, so nothing moves. */
+.clipleaf-search-field {
+    border-radius: 10px;
+    transition: background-color 200ms ease-out, box-shadow 200ms ease-out;
+}
+
+.clipleaf-search-field._instant {
     transition: none;
 }
 
-/* ---- Connection status ---- */
-
-.clipleaf-connection-status {
-    min-width: 10px;
-    min-height: 10px;
-    border-radius: 9999px;
-    background-color: #6c7086;
+.clipleaf-search-field:not(._idle) {
+    background-color: alpha(var(--clipleaf-accent-color), 0.04);
+    box-shadow: inset 0 0 0 1px alpha(var(--clipleaf-accent-color), 0.55);
 }
 
-.clipleaf-connection-status.connecting {
-    background-color: #f9e2af;
+.clipleaf-search-field text placeholder,
+.clipleaf-search-field image {
+    color: var(--clipleaf-faint-fg-color);
 }
 
-.clipleaf-connection-status.connected {
-    background-color: #a6e3a1;
-}
-
-.clipleaf-connection-status.disconnected {
-    background-color: #f38ba8;
+.clipleaf-search-field text selection {
+    background-color: alpha(var(--clipleaf-accent-color), 0.3);
+    color: var(--clipleaf-fg-color);
 }
 
 .clipleaf-clear-button {
     min-height: 22px;
     min-width: 22px;
     padding: 0;
-    color: #a6adc8;
+    color: var(--clipleaf-dim-fg-color);
 }
 
 .clipleaf-clear-button:hover {
-    color: #f38ba8;
+    color: var(--clipleaf-destructive-color);
 }
 
-.clipleaf-connection-status-tooltip {
-    background-color: #313244;
-    color: #cdd6f4;
-    border: 1px solid alpha(#cdd6f4, 0.1);
-    border-radius: 6px;
-    padding: 4px 8px;
+/* ---- Connection dot (debug builds only) ---- */
+
+._status {
+    min-width: 10px;
+    min-height: 10px;
+    border-radius: 9999px;
+    margin-right: 8px;
+    background-color: #9a9996;
+}
+
+._status.connecting {
+    background-color: #e5a50a;
+}
+
+._status.connected {
+    background-color: #26a269;
+}
+
+._status.disconnected {
+    background-color: #c01c28;
 }
 
 /* ---- List ---- */
 
-.clipleaf-item-list-window {
+.clipleaf-list {
     min-height: 400px;
     background: transparent;
 }
 
-.clipleaf-item-list-window scrollbar {
+.clipleaf-list scrollbar {
     background: transparent;
     border: none;
 }
 
-.clipleaf-item-list-window scrollbar slider {
-    background-color: alpha(#cdd6f4, 0.25);
+.clipleaf-list scrollbar slider {
+    background-color: alpha(var(--clipleaf-fg-color), 0.25);
     border-radius: 9999px;
     min-width: 4px;
 }
 
-.clipleaf-item-list-window scrollbar slider:hover {
-    background-color: alpha(#cdd6f4, 0.4);
+.clipleaf-list scrollbar slider:hover {
+    background-color: alpha(var(--clipleaf-fg-color), 0.4);
 }
 
-listview.clipleaf-item-list {
+.clipleaf-list > listview {
     background: transparent;
     color: inherit;
 }
 
-listview.clipleaf-item-list>row {
+.clipleaf-list row {
     margin: 1px 2px;
-    border-radius: 8px;
+    padding: 0;
+    border-radius: 6px;
     background: transparent;
     outline: none;
 }
 
-listview.clipleaf-item-list>row:hover {
-    background-color: alpha(#cdd6f4, 0.05);
+.clipleaf-list row:hover {
+    background-color: alpha(var(--clipleaf-fg-color), 0.04);
 }
 
-listview.clipleaf-item-list>row:selected {
-    background-color: alpha(#89b4fa, 0.18);
+.clipleaf-list row:selected {
+    background-color: var(--clipleaf-selected-bg-color);
+    box-shadow: inset 0 0 0 1px alpha(var(--clipleaf-accent-color), 0.55);
     color: inherit;
 }
 
-listview.clipleaf-item-list>row:selected:focus-visible {
-    box-shadow: inset 0 0 0 1px alpha(#89b4fa, 0.6);
-}
+/* ---- Items ---- */
 
-/* ---- Rows ---- */
-
-.clipleaf-list-row {
+/* the row's radius, so the pinned bar follows the row's hover and selection box */
+.clipleaf-item {
     padding: 6px 10px;
+    border-radius: 6px;
 }
 
-.clipleaf-list-item-text {
-    color: #cdd6f4;
+/* on the right edge, next to the pin button */
+.clipleaf-item.pinned {
+    box-shadow: inset -3px 0 0 var(--clipleaf-accent-color);
 }
 
-.clipleaf-list-item-meta {
-    color: #a6adc8;
+.clipleaf-item-text {
+    color: var(--clipleaf-fg-color);
+}
+
+.clipleaf-item-info {
+    color: var(--clipleaf-dim-fg-color);
     font-size: smaller;
     margin-top: 2px;
 }
 
+.clipleaf-item-time {
+    color: var(--clipleaf-dim-fg-color);
+    font-size: smaller;
+    margin-top: 2px;
+}
+
+.clipleaf-item-thumbnail.pending,
+.clipleaf-item-thumbnail.unavailable {
+    background: alpha(var(--clipleaf-fg-color), 0.08);
+}
+
 /* Dimmed, never hidden by opacity 0: an invisible button still takes the click. */
-.clipleaf-row-icon {
-    opacity: 0.35;
+.clipleaf-item-button {
+    opacity: 0.5;
     margin-left: 6px;
     padding: 2px;
     min-height: 0;
@@ -157,94 +217,101 @@ listview.clipleaf-item-list>row:selected:focus-visible {
     background: none;
     border: none;
     box-shadow: none;
-    color: #a6adc8;
+    color: var(--clipleaf-dim-fg-color);
 }
 
-listview.clipleaf-item-list>row:hover .clipleaf-row-icon,
-listview.clipleaf-item-list>row:selected .clipleaf-row-icon {
+.clipleaf-list row:hover .clipleaf-item-button,
+.clipleaf-list row:selected .clipleaf-item-button {
     opacity: 1;
 }
 
-.clipleaf-row-pin:hover,
-.clipleaf-list-row.pinned .clipleaf-row-pin {
+.clipleaf-pin-button:hover,
+.clipleaf-item.pinned .clipleaf-pin-button {
     opacity: 1;
-    color: #89b4fa;
+    color: var(--clipleaf-accent-color);
 }
 
-.clipleaf-row-delete:hover {
-    color: #f38ba8;
+.clipleaf-delete-button:hover {
+    color: var(--clipleaf-destructive-color);
 }
 
-.clipleaf-list-row.pinned {
-    box-shadow: inset 2px 0 0 alpha(#89b4fa, 0.6);
+/* ---- Footer ---- */
+
+.clipleaf-footer {
+    border-spacing: 4px;
+    padding-top: 8px;
 }
 
-.clipleaf-item-list-count-label {
-    color: #a6adc8;
-    padding-top: 5px;
+.clipleaf-count {
+    color: var(--clipleaf-dim-fg-color);
     font-size: smaller;
 }
 
-.clipleaf-item-list-footer {
-    border-spacing: 12px;
-}
-
-.clipleaf-paginator {
+.clipleaf-pages {
     border-spacing: 2px;
 }
 
-.clipleaf-paginator button {
+.clipleaf-page-button {
+    border-radius: 4px;
     min-height: 22px;
     min-width: 22px;
     padding: 0 6px;
-    color: #a6adc8;
+    color: var(--clipleaf-dim-fg-color);
     font-size: smaller;
 }
 
-.clipleaf-paginator button.current {
-    background-color: alpha(#89b4fa, 0.18);
-    color: #cdd6f4;
+.clipleaf-page-button.current {
+    background-color: var(--clipleaf-selected-bg-color);
+    color: var(--clipleaf-fg-color);
 }
 
-.clipleaf-list-item-thumb {}
+/* ---- Messages: empty history, no matches, connecting ---- */
 
-.clipleaf-list-item-thumb.pending,
-.clipleaf-list-item-thumb.unavailable {
-    background: alpha(#cdd6f4, 0.08);
+.clipleaf-message {
+    color: var(--clipleaf-faint-fg-color);
 }
 
 /* ---- Clear dialog ---- */
 
-.clipleaf-clear-backdrop {
-    background: alpha(#11111b, 0.6);
-    border-radius: 12px;
+.clipleaf-dialog-dimming {
+    background: var(--clipleaf-dimming-color);
+    border-radius: 10px;
 }
 
-.clipleaf-clear-dialog {
-    background: #313244;
-    border: 1px solid alpha(#cdd6f4, 0.1);
-    border-radius: 10px;
+.clipleaf-dialog {
+    background: var(--clipleaf-surface-color);
+    border: 1px solid alpha(var(--clipleaf-fg-color), 0.12);
+    border-radius: 8px;
     padding: 16px;
     border-spacing: 14px;
     min-width: 240px;
 }
 
-.clipleaf-clear-dialog-text {
-    color: #cdd6f4;
+.clipleaf-dialog-text {
+    color: var(--clipleaf-fg-color);
 }
 
-.clipleaf-clear-dialog-buttons {
+.clipleaf-dialog-buttons {
     border-spacing: 8px;
 }
 
-.clipleaf-clear-dialog button.destructive-action {
-    background: #f38ba8;
-    color: #1e1e2e;
+.clipleaf-cancel-button,
+.clipleaf-confirm-button {
+    border-radius: 6px;
 }
 
-/* ---- Empty and offline states ---- */
+.clipleaf-cancel-button {
+    background: alpha(var(--clipleaf-fg-color), 0.08);
+    color: var(--clipleaf-fg-color);
+    border: none;
+    box-shadow: none;
+}
 
-.clipleaf-item-list-empty-label,
-.clipleaf-offline {
-    color: #7f849c;
+.clipleaf-cancel-button:hover {
+    background: alpha(var(--clipleaf-fg-color), 0.14);
+}
+
+.clipleaf-confirm-button {
+    background: var(--clipleaf-destructive-color);
+    color: var(--clipleaf-bg-color);
 }

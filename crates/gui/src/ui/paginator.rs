@@ -2,11 +2,16 @@ use std::{cell::Cell, rc::Rc};
 
 use gtk4::prelude::{BoxExt, ButtonExt, WidgetExt};
 
+use crate::ui::classes;
+
 // page buttons shown at once - « and » jump a whole block
 const BLOCK: u32 = 5;
 
 pub struct Paginator {
-    pub root: gtk4::Box,
+    // a row of its own, kept while the whole history has more than one page - a search hiding the
+    // buttons doesn't move the list
+    pub row: gtk4::Box,
+    root: gtk4::Box,
     prev_block: gtk4::Button,
     next_block: gtk4::Button,
     numbers: Vec<gtk4::Button>,
@@ -17,7 +22,11 @@ pub struct Paginator {
 
 impl Paginator {
     pub fn new() -> Self {
-        let root = gtk4::Box::builder().css_classes(["clipleaf-paginator"]).visible(false).build();
+        let root = gtk4::Box::builder()
+            .css_classes([classes::PAGES])
+            .halign(gtk4::Align::Center)
+            .visible(false)
+            .build();
         let prev_block = create_page_button("«");
         root.append(&prev_block);
         let numbers: Vec<_> = (0..BLOCK).map(|_| create_page_button("")).collect();
@@ -26,8 +35,11 @@ impl Paginator {
         }
         let next_block = create_page_button("»");
         root.append(&next_block);
+        let row = gtk4::Box::builder().visible(false).build();
+        row.append(&root);
 
         Self {
+            row,
             root,
             prev_block,
             next_block,
@@ -51,15 +63,18 @@ impl Paginator {
             .connect_clicked(move |_| rc_on_select((current_page.get() / BLOCK + 1) * BLOCK));
     }
 
-    /// Holds `parent` at the paginator's height, shown or not, so the paginator showing up moves
-    /// nothing. The theme decides that height: measured once `parent` is styled. A button, not
-    /// the root - a hidden widget measures 0.
+    /// Holds the row at the buttons' height, shown or not. The theme decides that height: measured
+    /// once `parent` is styled. A button, not the row - a hidden widget measures 0.
     pub fn reserve_height(&self, parent: &gtk4::Box) {
-        let button = self.prev_block.clone();
-        parent.connect_realize(move |parent| {
+        let (button, row) = (self.prev_block.clone(), self.row.clone());
+        parent.connect_realize(move |_| {
             let (_, height, _, _) = button.measure(gtk4::Orientation::Vertical, -1);
-            parent.set_size_request(-1, height);
+            row.set_size_request(-1, height);
         });
+    }
+
+    pub fn set_row_visible(&self, visible: bool) {
+        self.row.set_visible(visible);
     }
 
     pub fn update(&self, current: u32, count: u32, available: u32) {
@@ -74,9 +89,9 @@ impl Paginator {
             b.set_label(&(p + 1).to_string());
             b.set_sensitive(p < available);
             if p == current {
-                b.add_css_class("current");
+                b.add_css_class(classes::CURRENT);
             } else {
-                b.remove_css_class("current");
+                b.remove_css_class(classes::CURRENT);
             }
         }
         self.prev_block.set_sensitive(first > 0);
@@ -90,6 +105,6 @@ fn create_page_button(label: &str) -> gtk4::Button {
         .label(label)
         .can_focus(false)
         .focus_on_click(false)
-        .css_classes(["flat"])
+        .css_classes([classes::PAGE_BUTTON, classes::FLAT])
         .build()
 }

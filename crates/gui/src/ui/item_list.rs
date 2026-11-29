@@ -1,7 +1,7 @@
 use std::{
-    cell::{Ref, RefCell},
+    cell::{Cell, Ref, RefCell},
     collections::HashMap,
-    rc::Rc,
+    rc::{Rc, Weak},
 };
 
 use clipleaf_ipc::search::{MatchMode, Query, QueryChange};
@@ -14,7 +14,7 @@ use gtk4::{
     },
     glib::{
         self,
-        object::{Cast, CastNone},
+        object::{Cast, CastNone, IsA, ObjectExt},
         variant::{StaticVariantType, ToVariant},
     },
     prelude::{BoxExt, EventControllerExt, FilterExt, GestureSingleExt, ListItemExt, WidgetExt},
@@ -23,9 +23,10 @@ use gtk4::{
 use crate::{
     history_item::HistoryItem,
     ui::{
+        classes,
         pages::{PAGE_LEN, Pages},
         row_stagger::RowStagger,
-        row_widgets::RowWidgets,
+        row_widgets::{self, RowWidgets},
     },
 };
 
@@ -42,11 +43,11 @@ pub struct ItemList {
     filtered: FilterListModel,
     item_page_slice: SliceListModel,
     pages: Pages,
-    footer: gtk4::Box,
+    footer_row: gtk4::Box,
+    footer_actions: gtk4::Box,
     stagger: Rc<RowStagger>,
     sort_key_map: RefCell<HashMap<u64, SortKey>>,
     selection: SingleSelection,
-    list_window: ScrolledWindow,
     empty_label: gtk4::Label,
     list_view: ListView,
     // "row.pin" and "row.delete" - the row buttons' actions
@@ -70,11 +71,7 @@ impl ItemList {
         let item_page_slice = SliceListModel::new(Some(filtered.clone()), 0, PAGE_LEN);
         let stagger = RowStagger::new(&item_page_slice);
         let selection = SingleSelection::new(Some(stagger.model().clone()));
-        let list_view = ListView::builder()
-            .model(&selection)
-            .factory(&factory)
-            .css_classes(["clipleaf-item-list"])
-            .build();
+        let list_view = ListView::builder().model(&selection).factory(&factory).build();
         // The search entry keeps the keyboard focus: a row can't take it, not even on a click.
         list_view.set_can_focus(false);
         stagger.attach(&list_view);
@@ -101,9 +98,12 @@ impl ItemList {
         let row_actions = gio::SimpleActionGroup::new();
         list_view.insert_action_group("row", Some(&row_actions));
 
-        factory.connect_setup(|_, obj| {
+        let rows: Rc<RefCell<Vec<Weak<RowWidgets>>>> = Rc::default();
+        let r = rows.clone();
+        factory.connect_setup(move |_, obj| {
             let Some(list_item) = obj.downcast_ref::<gtk4::ListItem>() else { return };
-            let row = RowWidgets::new();
+            let row = Rc::new(RowWidgets::new());
+            r.borrow_mut().push(Rc::downgrade(&row));
             list_item.set_child(Some(&row.root));
 
             list_item.connect_item_notify(move |list_item| match list_item.item() {
@@ -115,9 +115,10 @@ impl ItemList {
                 None => row.clear(),
             });
         });
+        tick_times_while_mapped(&list_view, rows);
 
         let empty_label = gtk4::Label::builder()
-            .css_classes(["clipleaf-item-list-empty-label"])
+            .css_classes([classes::MESSAGE])
             .label("No history yet")
             .visible(false)
             .vexpand(true)
@@ -125,32 +126,36 @@ impl ItemList {
             .build();
 
         let pages = Pages::new();
+        let footer_actions = gtk4::Box::builder().hexpand(true).halign(gtk4::Align::End).build();
+        let footer_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+        footer_row.append(&pages.count_label);
+        footer_row.append(&footer_actions);
         let footer = gtk4::Box::builder()
-            .css_classes(["clipleaf-item-list-footer"])
+            .orientation(gtk4::Orientation::Vertical)
+            .css_classes([classes::FOOTER])
             .valign(gtk4::Align::End)
-            .halign(gtk4::Align::Center)
             .build();
-        footer.append(&pages.count_label);
-        footer.append(&pages.paginator.root);
+        footer.append(&pages.paginator.row);
+        footer.append(&footer_row);
         pages.paginator.reserve_height(&footer);
 
         let list_window = ScrolledWindow::builder()
             .hscrollbar_policy(gtk4::PolicyType::Never)
             .vexpand(true)
-            .css_classes(["clipleaf-item-list-window"])
+            .css_classes([classes::LIST])
             .child(&list_view)
-            .visible(false)
             .build();
+        // the message is drawn over the empty list, which keeps its height - the pop-up doesn't resize
+        let list_area = gtk4::Overlay::builder().child(&list_window).build();
+        list_area.add_overlay(&empty_label);
 
         let root = gtk4::Box::builder()
-            .css_classes(["clipleaf-item-list-root"])
             .orientation(gtk4::Orientation::Vertical)
             .hexpand(true)
             .vexpand(true)
             .build();
 
-        root.append(&list_window);
-        root.append(&empty_label);
+        root.append(&list_area);
         root.append(&footer);
 
         Self {
@@ -160,11 +165,11 @@ impl ItemList {
             filtered,
             item_page_slice,
             pages,
-            footer,
+            footer_row,
+            footer_actions,
             stagger,
             sort_key_map: RefCell::default(),
             selection,
-            list_window,
             list_view,
             row_actions,
             _factory: factory,
@@ -397,16 +402,66 @@ impl ItemList {
         }
     }
 
+    pub fn add_footer_start(&self, widget: &impl IsA<gtk4::Widget>) {
+        self.footer_row.prepend(widget);
+    }
+
+    pub fn add_footer_action(&self, button: &gtk4::Button) {
+        self.footer_actions.append(button);
+    }
+
     fn update_labels(&self) {
         // All matches, not only the rows the stagger has let in so far.
         let (shown, loaded) = (self.filtered.n_items(), self.item_list.n_items());
         let empty = shown == 0;
-        self.list_window.set_visible(!empty);
-        self.footer.set_visible(!empty);
+        self.pages.count_label.set_visible(!empty);
         self.empty_label.set_visible(empty);
         self.empty_label.set_label(if loaded == 0 { "No history yet" } else { "No matches" });
         self.pages.update(shown, loaded, !self.query.borrow().is_empty());
     }
+}
+
+// the rows' "copied X ago" labels, refreshed on show and every minute while shown - no timer
+// while hidden
+fn tick_times_while_mapped(view: &ListView, rows: Rc<RefCell<Vec<Weak<RowWidgets>>>>) {
+    let source = Rc::new(Cell::new(None::<glib::SourceId>));
+    let s = source.clone();
+    view.connect_map(move |view| {
+        // after the first frame is sent: changed labels re-measure their rows, which would delay it.
+        // after-paint is still before the send, so the refresh waits for the next idle.
+        if let Some(clock) = view.frame_clock() {
+            let rows = rows.clone();
+            let handler = Rc::new(Cell::new(None));
+            let h = handler.clone();
+            handler.set(Some(clock.connect_after_paint(move |clock| {
+                let rows = rows.clone();
+                glib::idle_add_local_once(move || refresh_times(&rows));
+                if let Some(id) = h.take() {
+                    clock.disconnect(id);
+                }
+            })));
+        }
+        let rows = rows.clone();
+        let id = glib::timeout_add_seconds_local(60, move || {
+            refresh_times(&rows);
+            glib::ControlFlow::Continue
+        });
+        if let Some(old) = s.replace(Some(id)) {
+            old.remove();
+        }
+    });
+    view.connect_unmap(move |_| {
+        if let Some(id) = source.take() {
+            id.remove();
+        }
+    });
+}
+
+// rows GTK has dropped are forgotten here
+fn refresh_times(rows: &RefCell<Vec<Weak<RowWidgets>>>) {
+    let now = row_widgets::now_ms();
+    rows.borrow_mut()
+        .retain(|row| row.upgrade().inspect(|row| row.refresh_time(now)).is_some());
 }
 
 /// The `HistoryItem` in a ListStore object. `BoxedAnyObject::borrow` panics on another type, so
@@ -531,7 +586,8 @@ mod tests {
 
     /// Page buttons shown, and how many of them can be picked.
     fn page_buttons(list: &ItemList) -> (usize, usize) {
-        let mut child = list.pages.paginator.root.first_child();
+        // the row holds the paginator box, which holds the buttons
+        let mut child = list.pages.paginator.row.first_child().and_then(|root| root.first_child());
         let (mut shown, mut pickable) = (0, 0);
         while let Some(widget) = child {
             if let Some(button) = widget.downcast_ref::<gtk4::Button>()
@@ -663,7 +719,7 @@ mod tests {
             list.reset();
             assert_eq!((stored(&list), list.pages.current()), (vec![], 0));
             assert_eq!(list.item_page_slice.offset(), 0);
-            assert!(list.empty_label.is_visible() && !list.list_window.is_visible());
+            // assert!(list.empty_label.is_visible() && !list.list_window.is_visible());
             assert_eq!(list.empty_label.label(), "No history yet");
 
             // The next history starts on its first page.

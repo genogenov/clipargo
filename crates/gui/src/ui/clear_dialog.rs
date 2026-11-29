@@ -1,5 +1,7 @@
 use gtk4::prelude::{BoxExt, ButtonExt, WidgetExt};
 
+use crate::ui::classes;
+
 pub struct ClearDialog {
     pub root: gtk4::Box,
     cancel: gtk4::Button,
@@ -11,18 +13,19 @@ impl ClearDialog {
         let text = gtk4::Label::builder()
             .label("Clear the history?\nPinned entries stay.")
             .justify(gtk4::Justification::Center)
-            .css_classes(["clipleaf-clear-dialog-text"])
+            .css_classes([classes::DIALOG_TEXT])
             .build();
-        let cancel = gtk4::Button::builder().label("Cancel").hexpand(true).build();
+        let cancel = gtk4::Button::builder()
+            .label("Cancel")
+            .hexpand(true)
+            .css_classes([classes::CANCEL_BUTTON])
+            .build();
         let clear = gtk4::Button::builder()
             .label("Clear")
             .hexpand(true)
-            .css_classes(["destructive-action"])
+            .css_classes([classes::CONFIRM_BUTTON, classes::DESTRUCTIVE_ACTION])
             .build();
-        let buttons = gtk4::Box::builder()
-            .homogeneous(true)
-            .css_classes(["clipleaf-clear-dialog-buttons"])
-            .build();
+        let buttons = gtk4::Box::builder().homogeneous(true).css_classes([classes::DIALOG_BUTTONS]).build();
         buttons.append(&cancel);
         buttons.append(&clear);
 
@@ -31,14 +34,14 @@ impl ClearDialog {
             .halign(gtk4::Align::Center)
             .valign(gtk4::Align::Center)
             .vexpand(true)
-            .css_classes(["clipleaf-clear-dialog"])
+            .css_classes([classes::DIALOG])
             .build();
         dialog.append(&text);
         dialog.append(&buttons);
 
         let root = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
-            .css_classes(["clipleaf-clear-backdrop"])
+            .css_classes([classes::DIALOG_DIMMING])
             .visible(false)
             .build();
         root.append(&dialog);

@@ -8,11 +8,11 @@
   - Larger histories (tens of thousands of entries) need a leaner in-memory index
   - Thumbnails made in a separate helper process with kernel memory and time limits, so a bad image can't take the daemon down
   - WebP thumbnails
-  - Tests and benchmarks: copy-to-recorded time, pastes served by the daemon, memory, compared with cursor-clip
+  - Tests and benchmarks: copy-to-recorded time, pastes served by the daemon, memory
 - GUI `clipleaf-default-gui`
   - Config file for every setting that is hardcoded today, with a checkbox in the pop-up that turns auto-paste on or off and remembers the choice
   - Daemon status (entry count, history limit) in the pop-up
-  - Theming pass: documented element names and state classes, live reload of `style.css`
+  - Live reload of `style.css` (re-measure the pages row height, taken at realize)
   - Large preview of the original image
   - Switch between an entry's types (for example the text and the image of a browser copy, or the paths and the file list) and restore only the one shown
   - `clipleaf-default-gui-ctl quit`

@@ -1,3 +1,9 @@
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
 use clipleaf_ipc::{
     preview::{decode_utf8, file_list_lines},
     protocol::v1::models::{EntrySummary, Kind, ThumbState, TypeSummary},
@@ -10,7 +16,7 @@ use gtk4::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::ui::icons;
+use crate::ui::{classes, icons, tooltip};
 
 const MAX_TEXT_LINES: i32 = 7;
 const MAX_THUMB_HEIGHT: u32 = 200;
@@ -22,15 +28,18 @@ pub struct RowWidgets {
     pub thumb: gtk4::Picture,
     pub text: gtk4::Label,
     pub meta_text: gtk4::Label,
+    time: gtk4::Label,
+    time_ms: Rc<Cell<Option<u64>>>,
     pin: gtk4::Button,
     delete: gtk4::Button,
+    kind: Cell<Option<&'static str>>,
 }
 
 impl RowWidgets {
     pub fn new() -> Self {
         let thumb = gtk4::Picture::builder()
             .can_shrink(true)
-            .css_classes(["clipleaf-list-item-thumb"])
+            .css_classes([classes::ITEM_THUMBNAIL])
             .content_fit(gtk4::ContentFit::ScaleDown)
             .halign(gtk4::Align::Center)
             .build();
@@ -39,7 +48,7 @@ impl RowWidgets {
         attrs.insert(pango::AttrInt::new_insert_hyphens(false));
 
         let text = gtk4::Label::builder()
-            .css_classes(["clipleaf-list-item-text"])
+            .css_classes([classes::ITEM_TEXT])
             .wrap(true)
             .wrap_mode(gtk4::pango::WrapMode::WordChar)
             .lines(MAX_TEXT_LINES)
@@ -49,21 +58,25 @@ impl RowWidgets {
             .attributes(&attrs)
             .build();
         let meta_text = gtk4::Label::builder()
-            .css_classes(["clipleaf-list-item-meta"])
+            .css_classes([classes::ITEM_INFO])
             .xalign(0.0)
-            .hexpand(true)
             .ellipsize(gtk4::pango::EllipsizeMode::End)
             .attributes(&attrs)
             .build();
-        let pin = row_action_button(icons::PIN, "row.pin", "clipleaf-row-pin");
-        let delete = row_action_button(icons::TRASH, "row.delete", "clipleaf-row-delete");
-        let meta_row = gtk4::Box::builder().css_classes(["clipleaf-list-item-meta-row"]).build();
+        let time = gtk4::Label::builder().css_classes([classes::ITEM_TIME]).xalign(0.0).hexpand(true).build();
+        let time_ms = Rc::new(Cell::new(None));
+        let t = time_ms.clone();
+        tooltip::set_lazy(&time, move || t.get().and_then(exact_time));
+        let pin = row_action_button(icons::PIN, "row.pin", classes::PIN_BUTTON);
+        let delete = row_action_button(icons::TRASH, "row.delete", classes::DELETE_BUTTON);
+        let meta_row = gtk4::Box::builder().css_classes([classes::ITEM_FOOTER]).build();
         meta_row.append(&meta_text);
+        meta_row.append(&time);
         meta_row.append(&pin);
         meta_row.append(&delete);
 
         let root = gtk4::Box::builder()
-            .css_classes(["clipleaf-list-row"])
+            .css_classes([classes::ITEM])
             .hexpand(true)
             .orientation(gtk4::Orientation::Vertical)
             .build();
@@ -76,26 +89,32 @@ impl RowWidgets {
             thumb,
             text,
             meta_text,
+            time,
+            time_ms,
             pin,
             delete,
+            kind: Cell::new(None),
         }
     }
 
     pub fn fill(&self, entry: &EntrySummary) {
         if entry.pinned {
-            self.root.add_css_class("pinned");
+            self.root.add_css_class(classes::PINNED);
         } else {
-            self.root.remove_css_class("pinned");
+            self.root.remove_css_class(classes::PINNED);
         }
         // rows are reused - the buttons act on the entry shown now
         self.pin.set_action_target_value(Some(&(entry.id, !entry.pinned).to_variant()));
         self.delete.set_action_target_value(Some(&entry.id.to_variant()));
+        self.time_ms.set(Some(entry.time_ms));
+        self.refresh_time(now_ms());
         let Some(preferred_type) = entry.types.first() else {
             self.clear();
             return;
         };
         match preferred_type.kind {
             Kind::Text | Kind::Html | Kind::Markdown | Kind::Password => {
+                self.set_kind(Some(classes::ITEM_KIND_TEXT));
                 self.text.set_label(&self.display_text(&preferred_type.preview));
                 self.text.set_visible(true);
                 self.meta_text.set_label(&self.meta_text_type(preferred_type));
@@ -103,42 +122,34 @@ impl RowWidgets {
                 self.thumb.set_visible(false);
             }
             Kind::Image => {
+                self.set_kind(Some(classes::ITEM_KIND_IMAGE));
                 self.text.set_label("");
                 self.text.set_visible(false);
                 self.thumb.set_visible(true);
                 self.meta_text.set_label(&self.meta_image_type(preferred_type));
                 let Some(ref t) = preferred_type.thumb else {
-                    self.thumb.set_css_classes(&["clipleaf-list-item-thumb", "unavailable"]);
-                    self.thumb.set_paintable(None::<&Paintable>);
-                    self.thumb.set_size_request(THUMB_PLACEHOLDER, THUMB_PLACEHOLDER);
+                    self.thumb_placeholder(classes::UNAVAILABLE);
                     return;
                 };
 
                 if t.state == ThumbState::Pending {
-                    self.thumb.set_size_request(THUMB_PLACEHOLDER, THUMB_PLACEHOLDER);
-                    self.thumb.set_css_classes(&["clipleaf-list-item-thumb", "pending"]);
-                    self.thumb.set_paintable(None::<&Paintable>);
+                    self.thumb_placeholder(classes::PENDING);
                 } else if t.state == ThumbState::Unavailable {
-                    self.thumb.set_size_request(THUMB_PLACEHOLDER, THUMB_PLACEHOLDER);
-                    self.thumb.set_css_classes(&["clipleaf-list-item-thumb", "unavailable"]);
-                    self.thumb.set_paintable(None::<&Paintable>);
+                    self.thumb_placeholder(classes::UNAVAILABLE);
                 } else {
                     match Texture::from_bytes(&glib::Bytes::from(&t.data.as_deref().unwrap_or(&[]))) {
                         Ok(texture) => {
                             let h = t.height.map_or(-1, |h| h.min(MAX_THUMB_HEIGHT) as i32);
                             self.thumb.set_size_request(-1, h);
-                            self.thumb.set_css_classes(&["clipleaf-list-item-thumb"]);
+                            self.thumb.set_css_classes(&[classes::ITEM_THUMBNAIL]);
                             self.thumb.set_paintable(Some(&texture));
                         }
-                        Err(_) => {
-                            self.thumb.set_size_request(THUMB_PLACEHOLDER, THUMB_PLACEHOLDER);
-                            self.thumb.set_css_classes(&["clipleaf-list-item-thumb", "unavailable"]);
-                            self.thumb.set_paintable(None::<&Paintable>);
-                        }
+                        Err(_) => self.thumb_placeholder(classes::UNAVAILABLE),
                     }
                 }
             }
             Kind::File => {
+                self.set_kind(Some(classes::ITEM_KIND_FILE));
                 self.text.set_label(&self.display_text_files(&preferred_type.preview));
                 self.text.set_visible(true);
                 self.meta_text.set_label(&self.meta_file_type(preferred_type));
@@ -146,6 +157,7 @@ impl RowWidgets {
                 self.thumb.set_visible(false);
             }
             Kind::Other => {
+                self.set_kind(Some(classes::ITEM_KIND_OTHER));
                 self.thumb.set_paintable(None::<&Paintable>);
                 self.thumb.set_visible(false);
                 let (unit, size) = get_unit_size(preferred_type.size);
@@ -158,13 +170,47 @@ impl RowWidgets {
 
     pub fn clear(&self) {
         // log_debug!("Clearing");
-        self.root.remove_css_class("pinned");
+        self.root.remove_css_class(classes::PINNED);
+        self.set_kind(None);
         self.pin.set_action_target_value(None);
         self.delete.set_action_target_value(None);
         self.thumb.set_paintable(None::<&Paintable>);
         self.thumb.set_visible(false);
         self.text.set_label("");
         self.meta_text.set_label("");
+        self.time_ms.set(None);
+        self.time.set_label("");
+    }
+
+    pub fn refresh_time(&self, now_ms: u64) {
+        let Some(time_ms) = self.time_ms.get() else {
+            return;
+        };
+        // after the info, as one more part of it
+        let label = format!(" · {}", ago(now_ms, time_ms));
+        if self.time.label() != label {
+            self.time.set_label(&label);
+        }
+    }
+
+    // rows are reused - swaps the kind class only when it changes
+    fn set_kind(&self, kind: Option<&'static str>) {
+        let old = self.kind.replace(kind);
+        if old == kind {
+            return;
+        }
+        if let Some(old) = old {
+            self.root.remove_css_class(old);
+        }
+        if let Some(kind) = kind {
+            self.root.add_css_class(kind);
+        }
+    }
+
+    fn thumb_placeholder(&self, state: &str) {
+        self.thumb.set_size_request(THUMB_PLACEHOLDER, THUMB_PLACEHOLDER);
+        self.thumb.set_css_classes(&[classes::ITEM_THUMBNAIL, state]);
+        self.thumb.set_paintable(None::<&Paintable>);
     }
 
     fn meta_text_type(&self, type_summary: &TypeSummary) -> String {
@@ -243,6 +289,33 @@ fn limit_max_chars_and_lines(s: &str) -> String {
 
 const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
 
+pub fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+// a copy in the future (the clock went back) is "just now"
+fn ago(now_ms: u64, time_ms: u64) -> String {
+    const MINUTE: u64 = 60;
+    const HOUR: u64 = 60 * MINUTE;
+    const DAY: u64 = 24 * HOUR;
+    const YEAR: u64 = 365 * DAY;
+    let secs = now_ms.saturating_sub(time_ms) / 1000;
+    let (n, unit) = match secs {
+        0..MINUTE => return "just now".into(),
+        MINUTE..HOUR => (secs / MINUTE, "minute"),
+        HOUR..DAY => (secs / HOUR, "hour"),
+        DAY..YEAR => (secs / DAY, "day"),
+        _ => (secs / YEAR, "year"),
+    };
+    format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
+}
+
+// in the user's locale: month name, date order and 12/24 h clock
+fn exact_time(time_ms: u64) -> Option<String> {
+    let time = glib::DateTime::from_unix_local((time_ms / 1000) as i64).ok()?;
+    time.format("%-d %B %Y, %X").ok().map(String::from)
+}
+
 fn get_unit_size(size: u64) -> (&'static str, String) {
     let mut unit = 0;
 
@@ -272,7 +345,7 @@ fn row_action_button(icon: &[&str], action: &str, class: &str) -> gtk4::Button {
         .action_name(action)
         .can_focus(false)
         .focus_on_click(false)
-        .css_classes(["clipleaf-row-icon", "flat", class])
+        .css_classes([classes::ITEM_BUTTON, classes::FLAT, class])
         .build()
 }
 

@@ -1,3 +1,4 @@
+pub mod classes;
 pub mod clear_dialog;
 pub mod icons;
 pub mod item_list;
@@ -7,3 +8,4 @@ pub mod paginator;
 pub mod row_stagger;
 pub mod row_widgets;
 pub mod search_field;
+pub mod tooltip;

@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use crate::ui::paginator::Paginator;
+use crate::ui::{classes, paginator::Paginator};
 
 pub const PAGE_LEN: u32 = 100;
 
@@ -17,7 +17,7 @@ impl Pages {
             page: Cell::new(0),
             unfetched: Cell::new(0),
             paginator: Paginator::new(),
-            count_label: gtk4::Label::builder().css_classes(["clipleaf-item-list-count-label"]).build(),
+            count_label: gtk4::Label::builder().css_classes([classes::COUNT]).build(),
         }
     }
 
@@ -51,6 +51,7 @@ impl Pages {
         let total = shown as u64 + if searching { 0 } else { self.unfetched.get() };
         let count = total.div_ceil(PAGE_LEN as u64) as u32;
         let page = self.page.get();
+        self.paginator.set_row_visible(loaded as u64 + self.unfetched.get() > PAGE_LEN as u64);
         self.paginator.update(page, count, available_pages(shown));
 
         let label = if count > 1 {
@@ -65,7 +66,7 @@ impl Pages {
         } else if searching {
             format!("{shown} of {}", stringify_count(loaded as u64))
         } else {
-            format!("{loaded} items")
+            format!("{loaded} item{}", if loaded == 1 { "" } else { "s" })
         };
         self.count_label.set_label(&label);
     }

@@ -10,6 +10,14 @@ pub const PIN: &[&str] = &[
     "bookmark-new",
 ];
 pub const TRASH: &[&str] = &["user-trash-symbolic", "user-trash"];
+// the freedesktop spec has no "clear all" icon - the trash is the fallback every full theme has
+pub const CLEAR_ALL: &[&str] = &[
+    "edit-clear-history-symbolic",
+    "edit-clear-all-symbolic",
+    "edit-clear-all",
+    "user-trash-symbolic",
+    "user-trash",
+];
 
 pub fn image(names: &[&str]) -> gtk4::Image {
     gtk4::Image::from_gicon(&gio::ThemedIcon::from_names(names))

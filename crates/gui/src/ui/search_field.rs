@@ -3,8 +3,10 @@ use std::{cell::Cell, rc::Rc};
 use gtk4::{
     gdk,
     glib::{self, object::CastNone},
-    prelude::{BoxExt, EditableExt, WidgetExt},
+    prelude::{BoxExt, EditableExt, EventControllerExt, WidgetExt},
 };
+
+use crate::ui::classes;
 
 const PAGE_ROWS: i32 = 5;
 
@@ -12,43 +14,51 @@ pub struct SearchField {
     pub root: gtk4::Box,
     entry: gtk4::SearchEntry,
     composing: Rc<Cell<bool>>,
+    clicked: Rc<Cell<bool>>,
 }
 
 impl SearchField {
     pub fn new() -> Self {
         let entry = gtk4::SearchEntry::builder()
-            .placeholder_text("Search")
-            // `instant`: the collapse measured at realize must not animate on the first show.
-            .css_classes(["clipleaf-search-field", "collapsed", "instant"])
-            .build();
-        // Collapsed while inactive by a negative margin in CSS (animated there), never hidden: a
-        // hidden entry loses the focus, and the first key would have to be forwarded to it, past
-        // the input method. The box clips the part that is slid out.
-        let root = gtk4::Box::builder()
+            .placeholder_text("Type to search")
             .hexpand(true)
-            .overflow(gtk4::Overflow::Hidden)
-            .css_classes(["clipleaf-search"])
+            .css_classes([classes::SEARCH_FIELD, classes::IDLE])
             .build();
+        let root = gtk4::Box::builder().hexpand(true).css_classes([classes::SEARCH]).build();
         root.append(&entry);
-        // GTK CSS has no `height`, only a `min-height` floor, so the collapsed margin has to be the
-        // entry's real height, which the theme decides: measured once it is styled.
-        entry.connect_realize(|entry| {
-            let (_, height, _, _) = entry.measure(gtk4::Orientation::Vertical, -1);
-            let css = gtk4::CssProvider::new();
-            css.load_from_string(&format!(".clipleaf-search-field.collapsed {{ margin-top: -{height}px; }}"));
-            gtk4::style_context_add_provider_for_display(&entry.display(), &css, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
-        });
         let composing = Rc::new(Cell::new(false));
-        connect_active_changed(&entry, composing.clone(), |entry, active| {
-            if active {
-                entry.remove_css_class("instant");
-                entry.remove_css_class("collapsed");
-            } else {
-                entry.add_css_class("collapsed");
-            }
+        let clicked = Rc::new(Cell::new(false));
+        // `_idle` hides the cursor until you type or click the field
+        let update = {
+            let (composing, clicked) = (composing.clone(), clicked.clone());
+            Rc::new(move |entry: &gtk4::SearchEntry| {
+                if composing.get() || clicked.get() || !entry.text().is_empty() {
+                    entry.remove_css_class(classes::INSTANT);
+                    entry.remove_css_class(classes::IDLE);
+                } else {
+                    entry.add_css_class(classes::IDLE);
+                }
+            })
+        };
+        let on_change = update.clone();
+        entry.connect_changed(move |entry| on_change(entry));
+        track_composing(&entry, composing.clone(), update.clone());
+        // capture: the field's own text widget claims the click otherwise
+        let click = gtk4::GestureClick::new();
+        click.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        let (c, e) = (clicked.clone(), entry.clone());
+        click.connect_pressed(move |_, _, _, _| {
+            c.set(true);
+            update(&e);
         });
+        entry.add_controller(click);
 
-        Self { root, entry, composing }
+        Self {
+            root,
+            entry,
+            composing,
+            clicked,
+        }
     }
 
     pub fn connect_query_changed(&self, f: impl Fn(&str) + 'static) {
@@ -119,11 +129,12 @@ impl SearchField {
         self.entry.grab_focus();
     }
 
-    /// For the hide: GTK applies style changes on the next frame, which for a hidden window is the
-    /// next show, so an animated collapse would play then. `instant` turns the transition off
-    /// until the field is active again.
     pub fn clear(&self) {
-        self.entry.add_css_class("instant");
+        self.clicked.set(false);
+        // for the hide: GTK applies style changes on the next frame, which for a hidden window is
+        // the next show - `_instant` keeps the fade from playing then
+        self.entry.add_css_class(classes::INSTANT);
+        self.entry.add_css_class(classes::IDLE);
         // resets the input method - set_text("") doesn't when the text is already empty.
         // first: one that commits its uncommitted text on a reset gets cleared too.
         self.entry.set_position(0);
@@ -131,17 +142,9 @@ impl SearchField {
     }
 }
 
-/// `f` gets whether the field is active: it has text, or an input method is composing. Its
-/// uncommitted text (pinyin before a character is picked) isn't in the entry's text yet, but it
-/// must be visible.
-fn connect_active_changed(entry: &gtk4::SearchEntry, composing: Rc<Cell<bool>>, f: impl Fn(&gtk4::SearchEntry, bool) + 'static) {
-    let update = {
-        let composing = composing.clone();
-        move |entry: &gtk4::SearchEntry| f(entry, composing.get() || !entry.text().is_empty())
-    };
-    let update = Rc::new(update);
-    let on_change = update.clone();
-    entry.connect_changed(move |entry| on_change(entry));
+// whether an input method is composing - its uncommitted text (pinyin before a character is
+// picked) isn't in the entry's text yet
+fn track_composing(entry: &gtk4::SearchEntry, composing: Rc<Cell<bool>>, update: Rc<dyn Fn(&gtk4::SearchEntry)>) {
     if let Some(text) = entry.delegate().and_downcast::<gtk4::Text>() {
         let entry = entry.clone();
         text.connect_preedit_changed(move |_, preedit| {

@@ -2,6 +2,8 @@ use std::rc::Rc;
 
 use crate::{daemon_client::ClientEvent, ui::main_window::MainWindow};
 
+pub const CONNECTING: &str = "Connecting to clipboard…";
+
 #[derive(PartialEq, Eq)]
 pub enum ConnState {
     Connecting,
@@ -68,7 +70,7 @@ impl AppState {
     }
     pub fn status_text(&self) -> String {
         match &self.conn {
-            ConnState::Connecting => "Connecting to daemon…".to_string(),
+            ConnState::Connecting => CONNECTING.to_string(),
             ConnState::Connected { daemon } => {
                 if let Some(d) = daemon {
                     format!("Connected to daemon: {d}")
@@ -76,7 +78,7 @@ impl AppState {
                     "Connected to daemon".to_string()
                 }
             }
-            ConnState::Disconnected => "Disconnected from daemon".to_string(),
+            ConnState::Disconnected => "Disconnected from clipboard".to_string(),
         }
     }
 }

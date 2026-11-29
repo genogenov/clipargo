@@ -17,7 +17,8 @@ use crate::{
     daemon_client::ClientCommand,
     history_item::HistoryItem,
     pubsub::Pub,
-    ui::{clear_dialog::ClearDialog, icons, item_list::ItemList, search_field::SearchField},
+    state::CONNECTING,
+    ui::{classes, clear_dialog::ClearDialog, icons, item_list::ItemList, search_field::SearchField, tooltip},
 };
 
 // TODO: replace with the auto paste setting and its checkbox
@@ -35,8 +36,8 @@ pub struct MainWindow {
     warming: Cell<bool>,
     pending_cmd: Cell<Option<GuiCommand>>,
     client_sender: Pub<ClientCommand>,
-    status: gtk4::Box,
-    status_tooltip: gtk4::Label,
+    // the connection dot and its tooltip - debug builds only
+    status: Option<(gtk4::Box, gtk4::Label)>,
     card: gtk4::Box,
     item_list: ItemList,
     search_field: SearchField,
@@ -59,25 +60,24 @@ impl MainWindow {
             win.set_anchor(edge, true); // full-screen backdrop
         }
         win.set_exclusive_zone(-1);
-        win.add_css_class("clipleaf-backdrop");
+        win.add_css_class(classes::WINDOW);
 
-        let (status, status_tooltip) = build_status_elements();
+        // release builds show the connection only by the message that replaces the list
+        let status = cfg!(debug_assertions).then(build_status_elements);
         let search_field = SearchField::new();
         // never takes the focus from the search field
         let clear_button = gtk4::Button::builder()
-            .child(&icons::image(icons::TRASH))
-            .tooltip_text("Clear the history")
+            .child(&icons::image(icons::CLEAR_ALL))
             .can_focus(false)
-            .css_classes(["clipleaf-clear-button", "flat", "image-button"])
+            .css_classes([classes::CLEAR_BUTTON, classes::FLAT, classes::IMAGE_BUTTON])
             .build();
+        tooltip::set(&clear_button, "Clear the history");
         let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-        header.add_css_class("clipleaf-header");
+        header.add_css_class(classes::HEADER);
         header.append(&search_field.root);
-        header.append(&status);
-        header.append(&clear_button);
 
         let card = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
-        card.add_css_class("clipleaf-main-card");
+        card.add_css_class(classes::CARD);
         let clear_dialog = ClearDialog::new();
         let popup = gtk4::Overlay::builder()
             .child(&card)
@@ -90,9 +90,13 @@ impl MainWindow {
         card.append(&header);
 
         let item_list = ItemList::new();
+        item_list.add_footer_action(&clear_button);
+        if let Some((dot, _)) = &status {
+            item_list.add_footer_start(dot);
+        }
         let offline_label = gtk4::Label::builder()
-            .label("Connecting to daemon...")
-            .css_classes(["clipleaf-offline"])
+            .label(CONNECTING)
+            .css_classes([classes::MESSAGE])
             .vexpand(true)
             .build();
         card.append(&item_list.root);
@@ -106,7 +110,6 @@ impl MainWindow {
             pending_cmd: Cell::new(None),
             client_sender,
             status,
-            status_tooltip,
             card,
             item_list,
             search_field,
@@ -266,9 +269,10 @@ impl MainWindow {
     }
 
     pub fn set_status(&self, text: &str, is_connected: bool) {
-        self.status_tooltip.set_label(text);
-        self.status
-            .set_css_classes(&["clipleaf-connection-status", if is_connected { "connected" } else { "disconnected" }]);
+        if let Some((dot, tip)) = &self.status {
+            tip.set_label(text);
+            dot.set_css_classes(&[classes::STATUS, if is_connected { classes::CONNECTED } else { classes::DISCONNECTED }]);
+        }
         self.item_list.root.set_visible(is_connected);
         self.offline_label.set_visible(!is_connected);
         if !is_connected {
@@ -401,21 +405,9 @@ impl MainWindow {
 fn build_status_elements() -> (gtk4::Box, gtk4::Label) {
     let status = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Horizontal)
-        .css_classes(["clipleaf-connection-status", "connecting"])
-        .hexpand(true)
-        .halign(gtk4::Align::End)
+        .css_classes([classes::STATUS, classes::CONNECTING])
         .valign(gtk4::Align::Center)
-        .has_tooltip(true)
         .build();
-    let tip = gtk4::Label::builder()
-        .label("Connecting to daemon...")
-        .css_classes(["clipleaf-connection-status-tooltip"])
-        .build();
-    let t = tip.clone();
-    status.connect_query_tooltip(move |_, _x, _y, _keyboard, tooltip| {
-        tooltip.set_custom(Some(&t)); // our widget instead of GTK's default label
-        true // true = show the tooltip
-    });
-
+    let tip = tooltip::set(&status, CONNECTING);
     (status, tip)
 }
