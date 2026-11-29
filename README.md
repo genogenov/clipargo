@@ -36,7 +36,7 @@ Inspired by [wl-clipboard](https://github.com/bugaevc/wl-clipboard).
   - [x] Keeps the clipboard alive: takes it over when the app you copied from exits or clears it, and at startup if it's empty
   - [x] Serves pastes from its own files with `splice`, without blocking on slow readers
   - [x] One instance per session, with a control socket and handshake
-  - [ ] Control interface: list, restore, pin, delete, clear and live updates for the UIs and scripts
+  - [x] Control interface: list, restore, pin, delete, clear and live updates for the UIs and scripts
   - [ ] Search over the full content of every entry
   - [x] Paste into the focused app, with the right keys in every app (Electron and terminals included)
   - [ ] Config file and systemd user service
@@ -52,7 +52,7 @@ Inspired by [wl-clipboard](https://github.com/bugaevc/wl-clipboard).
   - [x] Type to search: case-insensitive in every script, instant on every keystroke, over the text and file names in the list
   - [x] The whole history however large it is, in pages of 100
   - [x] Live updates while open
-  - [ ] Pin, delete and clear
+  - [x] Pin, delete and clear: pinned entries on top, keyboard shortcuts, a confirmation before clearing
   - [ ] Switch between an entry's types (text, image, files) and restore only the one shown
   - [ ] Full CSS theming: documented element names, live reload
 - [ ] TUI: the same actions in any terminal
@@ -113,7 +113,7 @@ Without `--type`, `paste` picks the best text type (`text/plain;charset=utf-8` f
 
 ### `clipleafd` (history daemon)
 
-Run it once per session, for example from your compositor's autostart (`exec-once = clipleafd` in Hyprland, `exec clipleafd` in sway). It records every copy, keeps the last 100 entries (pinned ones don't count) in `$XDG_STATE_HOME/clipleaf`, and puts the latest entry back on the clipboard when the app you copied from exits or clears it, and at startup if the clipboard is empty. Only one instance runs per session. A config file, a systemd unit and the control commands for the UIs are in progress.
+Run it once per session, for example from your compositor's autostart (`exec-once = clipleafd` in Hyprland, `exec clipleafd` in sway). It records every copy, keeps the last 100 entries (pinned ones don't count) in `$XDG_STATE_HOME/clipleaf`, and puts the latest entry back on the clipboard when the app you copied from exits or clears it, and at startup if the clipboard is empty. Only one instance runs per session. A config file and a systemd unit are in progress.
 
 ### `clipleaf-default-gui` (in progress)
 

@@ -399,9 +399,9 @@ mod tests {
         protocol::{
             Message,
             codec::{decode_body, encode_frame},
-            handshake::{Hello, HelloReply},
+            handshake::{ErrorCode, ErrorReply, Hello, HelloReply},
             header::MAX_FRAME_LEN,
-            v1::models::{Added, Cleared, EntrySummary, Kind, ListReply, Removed, SubscribeReply, TypeSummary, Updated},
+            v1::models::{Added, ClearReply, Cleared, DeleteReply, EntrySummary, Kind, ListReply, Removed, SubscribeReply, TypeSummary, Updated},
         },
     };
 
@@ -765,5 +765,32 @@ mod tests {
         assert_eq!(f.peer.recv::<Subscribe>().0, 4);
         assert_eq!(f.worker.next_page, Some(u64::MAX));
         assert_eq!(published(&f.events), ["Connected 1", "Reset 1", "Reset 1"]);
+    }
+
+    #[test]
+    fn history_commands_are_sent_as_their_requests_and_an_error_reply_keeps_the_connection() {
+        let mut f = connected();
+        f.worker.next_page = None; // every page is in
+        let mut out = frame(
+            3,
+            &ErrorReply {
+                code: ErrorCode::NotFound,
+                message: "entry 7 not found".into(),
+            },
+        );
+        out.extend(frame(4, &DeleteReply {}));
+        out.extend(frame(5, &ClearReply { removed: 2 }));
+        f.peer.send(&out);
+        f.commands.publish(ClientCommand::Pin { id: 7, pinned: true }).unwrap();
+        f.commands.publish(ClientCommand::Delete { id: 8 }).unwrap();
+        f.commands.publish(ClientCommand::Clear).unwrap();
+
+        // a not_found (removed by another client in between) is not a broken connection
+        f.worker.handle_commands(Some(&mut f.client)).unwrap();
+        assert_eq!(f.peer.recv::<Pin>(), (3, Pin { id: 7, pinned: true }));
+        assert_eq!(f.peer.recv::<Delete>(), (4, Delete { id: 8 }));
+        assert_eq!(f.peer.recv::<Clear>(), (5, Clear { include_pinned: false }));
+        // the daemon's events bring the changes
+        assert_eq!(published(&f.events), ["Connected 1", "Reset 1"]);
     }
 }

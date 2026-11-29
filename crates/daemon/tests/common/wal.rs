@@ -21,6 +21,7 @@ pub const INSERT: u8 = 1;
 pub const DELETE: u8 = 2;
 pub const TOUCH: u8 = 3;
 pub const THUMB: u8 = 4;
+pub const PIN: u8 = 5;
 
 pub fn salt_of(wal: &[u8]) -> u64 {
     u64::from_le_bytes(wal[16..24].try_into().unwrap())
@@ -67,6 +68,10 @@ pub enum Record {
         type_index: u32,
         thumb: Option<Thumb>,
     },
+    Pin {
+        id: u64,
+        pinned: bool,
+    },
     Unknown(u8),
 }
 
@@ -75,6 +80,7 @@ pub enum Record {
 pub struct Insert {
     pub id: u64,
     pub seq: u64,
+    pub pinned: bool,
     pub types: Vec<Stored>,
 }
 
@@ -189,7 +195,7 @@ fn next_record(buf: &[u8], salt: u64) -> Option<(Record, &[u8])> {
             let id = body.u64()?;
             let seq = body.u64()?;
             let _time_ms = body.u64()?;
-            let _pinned = body.take(1)?;
+            let pinned = body.take(1)?[0] != 0;
             let count = body.u32()?;
             let mut types = Vec::new();
             for _ in 0..count {
@@ -219,7 +225,7 @@ fn next_record(buf: &[u8], salt: u64) -> Option<(Record, &[u8])> {
             if !body.0.is_empty() {
                 return None; // the types must cover the body exactly
             }
-            Record::Insert(Insert { id, seq, types })
+            Record::Insert(Insert { id, seq, pinned, types })
         }
         DELETE => Record::Delete { id: body.u64()? },
         TOUCH => Record::Touch {
@@ -235,6 +241,14 @@ fn next_record(buf: &[u8], salt: u64) -> Option<(Record, &[u8])> {
                 return None;
             }
             Record::Thumb { id, type_index, thumb }
+        }
+        PIN => {
+            let id = body.u64()?;
+            let pinned = body.take(1)?[0] != 0;
+            if !body.0.is_empty() {
+                return None;
+            }
+            Record::Pin { id, pinned }
         }
         kind => Record::Unknown(kind),
     };

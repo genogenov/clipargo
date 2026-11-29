@@ -1,7 +1,6 @@
 # Todo
 
 - History daemon `clipleafd`
-  - Control interface: status, pin, delete and clear (list, restore, paste and live updates work today)
   - Case-insensitive search over the full content of every entry, file names included
   - Config file for every setting that is hardcoded today (restore behavior, primary selection, history size, image types, limits and more)
   - Clean shutdown on SIGTERM, a systemd user service, setup docs for Hyprland, sway and others
@@ -13,7 +12,6 @@
 - GUI `clipleaf-default-gui`
   - Config file for every setting that is hardcoded today, with a checkbox in the pop-up that turns auto-paste on or off and remembers the choice
   - Daemon status (entry count, history limit) in the pop-up
-  - Pin, delete and clear
   - Theming pass: documented element names and state classes, live reload of `style.css`
   - Large preview of the original image
   - Switch between an entry's types (for example the text and the image of a browser copy, or the paths and the file list) and restore only the one shown
@@ -25,7 +23,7 @@
   - The copy and paste options that make sense: primary selection, paste as plain text, pick a MIME type
   - A few styling options in TOML
 - `clipleafctl`
-  - Control the daemon from scripts: list, search, print, restore, pin, delete and clear entries
+  - Control the daemon from scripts: status, list, search, print, restore, pin, delete and clear entries
   - Output for dmenu-style pickers like fuzzel, rofi and wofi
 - `copy`
   - `--file`: copy files the way a file manager does, so they paste into Nautilus, Dolphin or an upload dialog

@@ -709,4 +709,42 @@ mod tests {
             assert_eq!(page_rows(&list), range(150, 51));
         });
     }
+
+    fn pinned(mut item: HistoryItem) -> HistoryItem {
+        item.summary.pinned = true;
+        item
+    }
+
+    #[test]
+    fn a_pages_pinned_entries_join_the_pinned_ones_on_top_and_the_rest_go_below_everything() {
+        gtk_test(|| {
+            let list = ItemList::new();
+            list.append_page(vec![item(6, 6, "6"), pinned(item(5, 5, "5")), item(4, 4, "4")], 3);
+            assert_eq!(stored(&list), [5, 6, 4]);
+            list.append_page(vec![pinned(item(3, 3, "3")), item(2, 2, "2"), item(1, 1, "1")], 0);
+            assert_eq!(stored(&list), [5, 3, 6, 4, 2, 1]);
+            // the first pin is the default row
+            list.set_page(0);
+            assert_eq!(list.selected_id(), Some(5));
+        });
+    }
+
+    #[test]
+    fn pinning_moves_an_entry_into_the_pinned_section_and_unpinning_moves_it_back_by_its_seq() {
+        gtk_test(|| {
+            let list = ItemList::new();
+            list.append_page(items(3, 1), 0);
+            list.upsert(pinned(item(1, 1, "entry 1")));
+            assert_eq!(stored(&list), [1, 3, 2]);
+            list.upsert(pinned(item(2, 2, "entry 2")));
+            assert_eq!(stored(&list), [2, 1, 3]);
+            list.upsert(item(1, 1, "entry 1"));
+            assert_eq!(stored(&list), [2, 3, 1]);
+            // a new copy goes below the pins
+            list.upsert(item(4, 4, "entry 4"));
+            assert_eq!(stored(&list), [2, 4, 3, 1]);
+            list.remove(2);
+            assert_eq!(stored(&list), [4, 3, 1]);
+        });
+    }
 }
