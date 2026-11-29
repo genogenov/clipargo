@@ -1,4 +1,5 @@
 use std::{
+    fmt::Debug,
     io,
     os::fd::AsFd,
     path::PathBuf,
@@ -12,7 +13,10 @@ use clipleaf_core::{
 };
 use clipleaf_ipc::{
     client::{Client, error::ClientError},
-    protocol::v1::models::{Event, Formats, List, Paste, Restore, Selection, Subscribe},
+    protocol::{
+        Request,
+        v1::models::{Clear, Delete, Event, Formats, List, Paste, Pin, Restore, Selection, Subscribe},
+    },
 };
 
 use crate::{
@@ -33,6 +37,9 @@ pub enum ClientCommand {
     SetHidden,
     Restore { id: u64 },
     Paste(Paste),
+    Pin { id: u64, pinned: bool },
+    Delete { id: u64 },
+    Clear,
 }
 
 pub enum ClientEvent {
@@ -285,6 +292,21 @@ impl DaemonClient {
                     res = Self::paste(client.as_deref_mut(), &req);
                 }
             }
+            ClientCommand::Pin { id, pinned } => {
+                if res.is_ok() {
+                    res = Self::change_history(client.as_deref_mut(), &Pin { id, pinned });
+                }
+            }
+            ClientCommand::Delete { id } => {
+                if res.is_ok() {
+                    res = Self::change_history(client.as_deref_mut(), &Delete { id });
+                }
+            }
+            ClientCommand::Clear => {
+                if res.is_ok() {
+                    res = Self::change_history(client.as_deref_mut(), &Clear { include_pinned: false });
+                }
+            }
         });
         res
     }
@@ -314,6 +336,23 @@ impl DaemonClient {
         };
         sender.publish(ClientEvent::Restored { is_successful })?;
         Ok(())
+    }
+
+    // the events bring the change to the list
+    fn change_history<R: Request + Debug>(client: Option<&mut Client>, req: &R) -> Result<(), ClientError> {
+        let Some(c) = client else {
+            log_debug!("Dropping {req:?}: not connected");
+            return Ok(());
+        };
+        match c.call(req) {
+            Ok(_) => Ok(()),
+            // e.g. removed by another client in between
+            Err(ClientError::ResponseError(e)) => {
+                log_error!("{req:?} failed: {e}");
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
     }
 
     fn paste(client: Option<&mut Client>, req: &Paste) -> Result<(), ClientError> {

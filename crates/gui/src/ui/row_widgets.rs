@@ -4,10 +4,13 @@ use clipleaf_ipc::{
 };
 use gtk4::{
     gdk::{Paintable, Texture},
-    glib, pango,
-    prelude::{BoxExt, WidgetExt},
+    glib::{self, variant::ToVariant},
+    pango,
+    prelude::{ActionableExt, BoxExt, WidgetExt},
 };
 use unicode_segmentation::UnicodeSegmentation;
+
+use crate::ui::icons;
 
 const MAX_TEXT_LINES: i32 = 7;
 const MAX_THUMB_HEIGHT: u32 = 200;
@@ -19,6 +22,8 @@ pub struct RowWidgets {
     pub thumb: gtk4::Picture,
     pub text: gtk4::Label,
     pub meta_text: gtk4::Label,
+    pin: gtk4::Button,
+    delete: gtk4::Button,
 }
 
 impl RowWidgets {
@@ -46,9 +51,16 @@ impl RowWidgets {
         let meta_text = gtk4::Label::builder()
             .css_classes(["clipleaf-list-item-meta"])
             .xalign(0.0)
+            .hexpand(true)
             .ellipsize(gtk4::pango::EllipsizeMode::End)
             .attributes(&attrs)
             .build();
+        let pin = row_action_button(icons::PIN, "row.pin", "clipleaf-row-pin");
+        let delete = row_action_button(icons::TRASH, "row.delete", "clipleaf-row-delete");
+        let meta_row = gtk4::Box::builder().css_classes(["clipleaf-list-item-meta-row"]).build();
+        meta_row.append(&meta_text);
+        meta_row.append(&pin);
+        meta_row.append(&delete);
 
         let root = gtk4::Box::builder()
             .css_classes(["clipleaf-list-row"])
@@ -57,17 +69,27 @@ impl RowWidgets {
             .build();
         root.append(&thumb);
         root.append(&text);
-        root.append(&meta_text);
+        root.append(&meta_row);
 
         Self {
             root,
             thumb,
             text,
             meta_text,
+            pin,
+            delete,
         }
     }
 
     pub fn fill(&self, entry: &EntrySummary) {
+        if entry.pinned {
+            self.root.add_css_class("pinned");
+        } else {
+            self.root.remove_css_class("pinned");
+        }
+        // rows are reused - the buttons act on the entry shown now
+        self.pin.set_action_target_value(Some(&(entry.id, !entry.pinned).to_variant()));
+        self.delete.set_action_target_value(Some(&entry.id.to_variant()));
         let Some(preferred_type) = entry.types.first() else {
             self.clear();
             return;
@@ -136,6 +158,9 @@ impl RowWidgets {
 
     pub fn clear(&self) {
         // log_debug!("Clearing");
+        self.root.remove_css_class("pinned");
+        self.pin.set_action_target_value(None);
+        self.delete.set_action_target_value(None);
         self.thumb.set_paintable(None::<&Paintable>);
         self.thumb.set_visible(false);
         self.text.set_label("");
@@ -238,6 +263,17 @@ fn get_unit_size(size: u64) -> (&'static str, String) {
     };
 
     (UNITS[unit], size_str)
+}
+
+// never takes the focus from the search field
+fn row_action_button(icon: &[&str], action: &str, class: &str) -> gtk4::Button {
+    gtk4::Button::builder()
+        .child(&icons::image(icon))
+        .action_name(action)
+        .can_focus(false)
+        .focus_on_click(false)
+        .css_classes(["clipleaf-row-icon", "flat", class])
+        .build()
 }
 
 #[cfg(test)]

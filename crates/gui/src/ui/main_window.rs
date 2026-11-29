@@ -9,7 +9,7 @@ use gtk4::{
     },
     gio::{self, prelude::ApplicationExtManual},
     glib::{self, object::ObjectExt},
-    prelude::{BoxExt, GestureSingleExt, GtkWindowExt, NativeExt, WidgetExt},
+    prelude::{BoxExt, ButtonExt, EventControllerExt, GestureSingleExt, GtkWindowExt, NativeExt, WidgetExt},
 };
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
@@ -17,11 +17,17 @@ use crate::{
     daemon_client::ClientCommand,
     history_item::HistoryItem,
     pubsub::Pub,
-    ui::{item_list::ItemList, search_field::SearchField},
+    ui::{clear_dialog::ClearDialog, icons, item_list::ItemList, search_field::SearchField},
 };
 
 // TODO: replace with the auto paste setting and its checkbox
 const AUTO_PASTE: bool = true;
+
+enum HistoryKey {
+    Pin,
+    Delete,
+    Clear,
+}
 
 pub struct MainWindow {
     win: gtk4::ApplicationWindow,
@@ -31,10 +37,14 @@ pub struct MainWindow {
     client_sender: Pub<ClientCommand>,
     status: gtk4::Box,
     status_tooltip: gtk4::Label,
+    card: gtk4::Box,
     item_list: ItemList,
     search_field: SearchField,
+    clear_dialog: ClearDialog,
     offline_label: gtk4::Label,
     restore_pending: Cell<bool>,
+    // a held key acts once
+    history_key_held: Cell<bool>,
 }
 
 impl MainWindow {
@@ -53,16 +63,29 @@ impl MainWindow {
 
         let (status, status_tooltip) = build_status_elements();
         let search_field = SearchField::new();
+        // never takes the focus from the search field
+        let clear_button = gtk4::Button::builder()
+            .child(&icons::image(icons::TRASH))
+            .tooltip_text("Clear the history")
+            .can_focus(false)
+            .css_classes(["clipleaf-clear-button", "flat", "image-button"])
+            .build();
         let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         header.add_css_class("clipleaf-header");
         header.append(&search_field.root);
         header.append(&status);
+        header.append(&clear_button);
 
         let card = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
         card.add_css_class("clipleaf-main-card");
-        card.set_halign(gtk4::Align::Center);
-        card.set_valign(gtk4::Align::Center);
-        win.set_child(Some(&card));
+        let clear_dialog = ClearDialog::new();
+        let popup = gtk4::Overlay::builder()
+            .child(&card)
+            .halign(gtk4::Align::Center)
+            .valign(gtk4::Align::Center)
+            .build();
+        popup.add_overlay(&clear_dialog.root);
+        win.set_child(Some(&popup));
 
         card.append(&header);
 
@@ -84,10 +107,13 @@ impl MainWindow {
             client_sender,
             status,
             status_tooltip,
+            card,
             item_list,
             search_field,
+            clear_dialog,
             offline_label,
             restore_pending: Cell::new(false),
+            history_key_held: Cell::new(false),
         });
 
         let p = main.clone();
@@ -109,18 +135,48 @@ impl MainWindow {
         main.search_field.connect_turn_page(move |delta| p.item_list.turn_page(delta));
         let p = main.clone();
         main.item_list.connect_page_selected(move |page| p.item_list.set_page(page));
+        let p = main.clone();
+        main.item_list.connect_pin(move |id, pinned| p.pin(id, pinned));
+        let p = main.clone();
+        main.item_list.connect_delete(move |id| p.delete(id));
+        let p = main.clone();
+        clear_button.connect_clicked(move |_| p.open_clear_dialog());
+        let p = main.clone();
+        main.clear_dialog.connect_cancel(move || p.close_clear_dialog());
+        let p = main.clone();
+        main.clear_dialog.connect_clear(move || p.clear_history());
 
         let keys = gtk4::EventControllerKey::new();
         let p = main.clone();
         keys.connect_key_pressed(move |_, key, _, _| {
-            if key == gdk::Key::Escape {
-                p.hide();
+            if key != gdk::Key::Escape {
+                glib::Propagation::Proceed
+            } else if p.clear_dialog.is_open() {
+                p.close_clear_dialog();
                 glib::Propagation::Stop
             } else {
-                glib::Propagation::Proceed
+                p.hide();
+                glib::Propagation::Stop
             }
         });
         win.add_controller(keys);
+
+        // before the search field: plain Delete would edit its text
+        let history_keys = gtk4::EventControllerKey::new();
+        history_keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        let p = main.clone();
+        history_keys.connect_key_pressed(move |c, _, _, _| {
+            let Some(key) = p.history_key(c) else {
+                return glib::Propagation::Proceed;
+            };
+            if !p.history_key_held.replace(true) {
+                p.apply_history_key(key);
+            }
+            glib::Propagation::Stop
+        });
+        let p = main.clone();
+        history_keys.connect_key_released(move |_, _, _, _| p.history_key_held.set(false));
+        win.add_controller(history_keys);
 
         // click outside the card = a click on our own transparent backdrop → hide
         let click = gtk4::GestureClick::new();
@@ -130,7 +186,7 @@ impl MainWindow {
             let inside = p
                 .win
                 .pick(x, y, gtk4::PickFlags::DEFAULT)
-                .is_some_and(|w| w == card || w.is_ancestor(&card));
+                .is_some_and(|w| w == popup || w.is_ancestor(&popup));
             if !inside {
                 p.hide();
             }
@@ -138,6 +194,67 @@ impl MainWindow {
         win.add_controller(click);
 
         main
+    }
+
+    fn history_key(&self, c: &gtk4::EventControllerKey) -> Option<HistoryKey> {
+        let ev = c.current_event().and_then(|e| e.downcast::<gdk::KeyEvent>().ok())?;
+        // layout independent, like GTK's own shortcuts
+        let is = |key: gdk::Key, mods: gdk::ModifierType| ev.matches(key, mods) == gdk::KeyMatch::Exact;
+        let delete = |mods: gdk::ModifierType| is(gdk::Key::Delete, mods) || is(gdk::Key::KP_Delete, mods);
+        if delete(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK) {
+            Some(HistoryKey::Clear)
+        } else if self.clear_dialog.is_open() {
+            None
+        } else if is(gdk::Key::p, gdk::ModifierType::CONTROL_MASK) {
+            Some(HistoryKey::Pin)
+        } else if delete(gdk::ModifierType::SHIFT_MASK) || (delete(gdk::ModifierType::empty()) && self.search_field.cursor_at_end()) {
+            Some(HistoryKey::Delete)
+        } else {
+            None
+        }
+    }
+
+    fn apply_history_key(&self, key: HistoryKey) {
+        match key {
+            HistoryKey::Pin => {
+                if let Some((id, pinned)) = self.item_list.selected_entry() {
+                    self.pin(id, !pinned);
+                }
+            }
+            HistoryKey::Delete => {
+                if let Some(id) = self.item_list.selected_id() {
+                    self.delete(id);
+                }
+            }
+            // the chord again confirms
+            HistoryKey::Clear if self.clear_dialog.is_open() => self.clear_history(),
+            HistoryKey::Clear => self.open_clear_dialog(),
+        }
+    }
+
+    fn pin(&self, id: u64, pinned: bool) {
+        let _ = self.client_sender.try_publish(ClientCommand::Pin { id, pinned });
+    }
+
+    fn delete(&self, id: u64) {
+        let _ = self.client_sender.try_publish(ClientCommand::Delete { id });
+    }
+
+    fn open_clear_dialog(&self) {
+        // nothing under the dialog takes the focus or a click
+        self.card.set_sensitive(false);
+        self.clear_dialog.open();
+    }
+
+    fn close_clear_dialog(&self) {
+        self.clear_dialog.close();
+        self.card.set_sensitive(true);
+        self.search_field.focus();
+    }
+
+    fn clear_history(&self) {
+        let _ = self.client_sender.try_publish(ClientCommand::Clear);
+        self.close_clear_dialog();
     }
 
     pub fn set_status(&self, text: &str, is_connected: bool) {
@@ -245,6 +362,9 @@ impl MainWindow {
     }
     pub fn hide(&self) {
         self.unmap();
+        self.clear_dialog.close();
+        self.card.set_sensitive(true);
+        self.history_key_held.set(false);
         self.search_field.clear();
         self.item_list.set_page(0);
     }

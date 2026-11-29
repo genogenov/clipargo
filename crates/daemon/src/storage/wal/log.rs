@@ -5,6 +5,7 @@ use std::{
     io::{self, ErrorKind},
     os::unix::fs::MetadataExt,
     path::Path,
+    slice,
     sync::{
         Arc,
         mpsc::{self, Receiver, RecvError, RecvTimeoutError, Sender},
@@ -20,7 +21,7 @@ use crate::{
     storage::{
         Data, Entry, RESTORE_ID_LIMIT, entry,
         wal::{
-            encoder::{HEADER_LEN, MAX_RECORD_LEN, RestoreItem, RestoreOp, encode_append, encode_delete, encode_thumb, encode_touch},
+            encoder::{HEADER_LEN, MAX_RECORD_LEN, RestoreItem, RestoreOp, encode_append, encode_delete, encode_pin, encode_thumb, encode_touch},
             error::WalError,
             record_reader::WalReader,
             wal_file::WalFile,
@@ -43,9 +44,13 @@ const TMP_WAL_FILE_NAME: &str = "wal.log.tmp";
 #[derive(Debug)]
 pub enum LogMsg {
     Append(Item),
-    Delete(Item),
+    // the history limit - left to the dead bytes rule
+    Evict(Item),
     Touch { id: u64, seq: u64, time_ms: u64 },
     Thumb { item: Item, type_index: u32 },
+    Pin { id: u64, pinned: bool },
+    // a user delete or clear - compacted by the next sync
+    Remove(Vec<Item>),
 }
 
 pub struct Restored {
@@ -63,6 +68,7 @@ pub struct WriteAheadLog {
     processing_failures: i32,
     has_pending_trim: bool,
     has_pending_compact: bool,
+    compact_on_next_sync: bool,
     has_pending_dir_sync: bool,
     fail_logging_threshold: i32,
     live_size: u64,
@@ -98,6 +104,7 @@ impl WriteAheadLog {
             processing_failures: 0,
             has_pending_trim: false,
             has_pending_compact: false,
+            compact_on_next_sync: false,
             has_pending_dir_sync: false,
             last_written_without_sync: None,
             live_records: HashMap::new(),
@@ -172,6 +179,7 @@ impl WriteAheadLog {
         self.live_records = new_live_map;
         self.live_size = new_live_size;
         self.has_pending_compact = false;
+        self.compact_on_next_sync = false;
         self.has_pending_trim = false;
         self.processing_failures = 0;
 
@@ -235,6 +243,11 @@ impl WriteAheadLog {
                     };
                     t.meta = Some(meta);
                     item.size_on_disk += entry.size_on_disk;
+                }
+                RestoreOp::Pin { id, pinned } => {
+                    if let Some(item) = by_id.get_mut(&id) {
+                        item.pinned = pinned;
+                    }
                 }
             }
         }
@@ -438,6 +451,14 @@ impl WriteAheadLog {
     }
 
     fn sync_state_files(&mut self) {
+        // user removals - one compact per burst, it syncs the new file and the dir
+        if self.compact_on_next_sync {
+            match self.compact() {
+                Ok(()) => return,
+                Err(e) => self.log_msg_processing_error(e),
+            }
+        }
+
         let mut should_rearm = false;
 
         if let Err(e) = self.wal_file.sync() {
@@ -486,9 +507,11 @@ impl WriteAheadLog {
     fn handle_msg(&mut self, msg: LogMsg) -> Result<(), io::Error> {
         match &msg {
             LogMsg::Append(record) => self.append(record),
-            LogMsg::Delete(record) => self.delete(record),
+            LogMsg::Evict(record) => self.remove(slice::from_ref(record), false),
             LogMsg::Touch { id, seq, time_ms } => self.touch(*id, *seq, *time_ms),
             LogMsg::Thumb { item, type_index } => self.thumb(item, *type_index),
+            LogMsg::Pin { id, pinned } => self.pin(*id, *pinned),
+            LogMsg::Remove(items) => self.remove(items, true),
         }
     }
 
@@ -519,21 +542,25 @@ impl WriteAheadLog {
         Ok(())
     }
 
-    fn delete(&mut self, entry: &Item) -> Result<(), io::Error> {
-        log_debug!("Processing WAL delete..");
+    fn remove(&mut self, items: &[Item], compact: bool) -> Result<(), io::Error> {
+        log_debug!("Processing WAL remove of {} entries..", items.len());
         let salt = self.wal_file.header().salt;
-        let len = encode_delete(entry.entry.id, self.wal_file.begin_record(), salt).map_err(io::Error::other)?;
-
-        let item = self.live_records.remove(&entry.entry.id);
-        self.live_size -= item.map_or_default(|i| i.size_on_disk) as u64;
-
-        let res = self.write_to_log();
+        let res = items
+            .iter()
+            .try_for_each(|item| {
+                encode_delete(item.entry.id, self.wal_file.begin_record(), salt).map_err(io::Error::other)?;
+                let removed = self.live_records.remove(&item.entry.id);
+                self.live_size -= removed.map_or_default(|i| i.size_on_disk) as u64;
+                Ok(())
+            })
+            .and_then(|()| self.write_to_log());
 
         log_debug!("Dropping entry files..");
-        entry.entry.drop_files();
-        res?;
-        log_debug!("Processed WAL delete - written {} bytes", len);
-        Ok(())
+        for item in items {
+            item.entry.drop_files();
+        }
+        self.compact_on_next_sync |= compact;
+        res
     }
 
     fn touch(&mut self, id: u64, seq: u64, time_ms: u64) -> Result<(), io::Error> {
@@ -551,6 +578,21 @@ impl WriteAheadLog {
         self.write_to_log()?;
         self.next_min_seq = max(self.next_min_seq, seq.max(id).saturating_add(1));
         log_debug!("Processed WAL touch - written {} bytes", len);
+        Ok(())
+    }
+
+    fn pin(&mut self, id: u64, pinned: bool) -> Result<(), io::Error> {
+        let Some(log_item) = self.live_records.get_mut(&id) else {
+            log_debug!("Pin for entry {id} not in the log, skipped");
+            return Ok(());
+        };
+
+        let salt = self.wal_file.header().salt;
+        let len = encode_pin(id, pinned, self.wal_file.begin_record(), salt).map_err(io::Error::other)?;
+        log_item.item.pinned = pinned;
+
+        self.write_to_log()?;
+        log_debug!("Processed WAL pin - written {} bytes", len);
         Ok(())
     }
 

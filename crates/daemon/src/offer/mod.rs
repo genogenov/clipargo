@@ -93,6 +93,23 @@ impl DataOwner {
         Ok(())
     }
 
+    pub fn entry_id(&self, primary: bool) -> Option<u64> {
+        let slot = if primary { &self.primary } else { &self.clipboard };
+        slot.as_ref().map(|s| s.entry.id)
+    }
+
+    pub fn clear(&mut self, s: &mut WlSessionManager, primary: bool) -> io::Result<()> {
+        let slot = if primary { &mut self.primary } else { &mut self.clipboard };
+        let Some(old) = slot.take() else {
+            return Ok(());
+        };
+        match primary {
+            true => s.set_primary_selection(0)?,
+            false => s.set_selection(0)?,
+        }
+        s.destroy_source(old.source)
+    }
+
     pub fn on_cancelled(&mut self, s: &mut WlSessionManager, local_source_id: u32) -> io::Result<()> {
         let Some(source) = self
             .clipboard

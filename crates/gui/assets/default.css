@@ -65,6 +65,17 @@ tooltip {
     background-color: #f38ba8;
 }
 
+.clipleaf-clear-button {
+    min-height: 22px;
+    min-width: 22px;
+    padding: 0;
+    color: #a6adc8;
+}
+
+.clipleaf-clear-button:hover {
+    color: #f38ba8;
+}
+
 .clipleaf-connection-status-tooltip {
     background-color: #313244;
     color: #cdd6f4;
@@ -136,6 +147,38 @@ listview.clipleaf-item-list>row:selected:focus-visible {
     margin-top: 2px;
 }
 
+/* Dimmed, never hidden by opacity 0: an invisible button still takes the click. */
+.clipleaf-row-icon {
+    opacity: 0.35;
+    margin-left: 6px;
+    padding: 2px;
+    min-height: 0;
+    min-width: 0;
+    background: none;
+    border: none;
+    box-shadow: none;
+    color: #a6adc8;
+}
+
+listview.clipleaf-item-list>row:hover .clipleaf-row-icon,
+listview.clipleaf-item-list>row:selected .clipleaf-row-icon {
+    opacity: 1;
+}
+
+.clipleaf-row-pin:hover,
+.clipleaf-list-row.pinned .clipleaf-row-pin {
+    opacity: 1;
+    color: #89b4fa;
+}
+
+.clipleaf-row-delete:hover {
+    color: #f38ba8;
+}
+
+.clipleaf-list-row.pinned {
+    box-shadow: inset 2px 0 0 alpha(#89b4fa, 0.6);
+}
+
 .clipleaf-item-list-count-label {
     color: #a6adc8;
     padding-top: 5px;
@@ -168,6 +211,35 @@ listview.clipleaf-item-list>row:selected:focus-visible {
 .clipleaf-list-item-thumb.pending,
 .clipleaf-list-item-thumb.unavailable {
     background: alpha(#cdd6f4, 0.08);
+}
+
+/* ---- Clear dialog ---- */
+
+.clipleaf-clear-backdrop {
+    background: alpha(#11111b, 0.6);
+    border-radius: 12px;
+}
+
+.clipleaf-clear-dialog {
+    background: #313244;
+    border: 1px solid alpha(#cdd6f4, 0.1);
+    border-radius: 10px;
+    padding: 16px;
+    border-spacing: 14px;
+    min-width: 240px;
+}
+
+.clipleaf-clear-dialog-text {
+    color: #cdd6f4;
+}
+
+.clipleaf-clear-dialog-buttons {
+    border-spacing: 8px;
+}
+
+.clipleaf-clear-dialog button.destructive-action {
+    background: #f38ba8;
+    color: #1e1e2e;
 }
 
 /* ---- Empty and offline states ---- */

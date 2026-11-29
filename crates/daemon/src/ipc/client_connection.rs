@@ -19,12 +19,12 @@ use clipleaf_core::{
 use clipleaf_ipc::{
     frame::frame_reader::FrameReader,
     protocol::{
-        Request,
+        Message, Request,
         codec::{decode_body, encode_frame},
         error::ProtocolError,
         handshake::{ErrorCode, ErrorReply, Hello},
         header::{Header, MAX_FRAME_LEN, MAX_REQUEST_LEN, MessageType, RequestType},
-        v1::models::{Cleared, Event, List, Paste, Restore, Subscribe},
+        v1::models::{Clear, Cleared, Delete, Event, List, Paste, Pin, Restore, Subscribe},
     },
 };
 
@@ -441,74 +441,44 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
                 }
                 Ok(())
             }
-            RequestType::Status | RequestType::Pin | RequestType::Delete | RequestType::Clear => {
-                Self::write_error(out_buf, req.0.req_id, ErrorCode::Unavailable, format!("{:?} is not supported yet", req.2))
-            }
+            RequestType::Status => Self::write_error(out_buf, req.0.req_id, ErrorCode::Unavailable, format!("{:?} is not supported yet", req.2)),
             RequestType::List => {
-                if *state != State::Ready {
-                    Self::write_error(
-                        out_buf,
-                        req.0.req_id,
-                        ErrorCode::BadRequest,
-                        "List command can only be sent after handshake.".to_string(),
-                    )?;
-                    return Ok(());
-                }
-                let Ok(msg) = decode_body::<List>(req.1) else {
-                    Self::write_error(
-                        out_buf,
-                        req.0.req_id,
-                        ErrorCode::BadRequest,
-                        "Invalid or malformed List command.".to_string(),
-                    )?;
+                let Some(msg) = Self::decode_request::<List>(state, out_buf, req)? else {
                     return Ok(());
                 };
-
                 handler.list(msg, sink.handle(req.0.req_id))?;
-
                 Ok(())
             }
             RequestType::Restore => {
-                if *state != State::Ready {
-                    Self::write_error(
-                        out_buf,
-                        req.0.req_id,
-                        ErrorCode::BadRequest,
-                        "Restore command can only be sent after handshake.".to_string(),
-                    )?;
-                    return Ok(());
-                }
-                let Ok(msg) = decode_body::<Restore>(req.1) else {
-                    Self::write_error(
-                        out_buf,
-                        req.0.req_id,
-                        ErrorCode::BadRequest,
-                        "Invalid or malformed Restore command.".to_string(),
-                    )?;
+                let Some(msg) = Self::decode_request::<Restore>(state, out_buf, req)? else {
                     return Ok(());
                 };
-
                 handler.restore(msg, sink.handle(req.0.req_id))?;
-
+                Ok(())
+            }
+            RequestType::Pin => {
+                let Some(msg) = Self::decode_request::<Pin>(state, out_buf, req)? else {
+                    return Ok(());
+                };
+                handler.pin(msg, sink.handle(req.0.req_id))?;
+                Ok(())
+            }
+            RequestType::Delete => {
+                let Some(msg) = Self::decode_request::<Delete>(state, out_buf, req)? else {
+                    return Ok(());
+                };
+                handler.delete(msg, sink.handle(req.0.req_id))?;
+                Ok(())
+            }
+            RequestType::Clear => {
+                let Some(msg) = Self::decode_request::<Clear>(state, out_buf, req)? else {
+                    return Ok(());
+                };
+                handler.clear(msg, sink.handle(req.0.req_id))?;
                 Ok(())
             }
             RequestType::Subscribe => {
-                if *state != State::Ready {
-                    Self::write_error(
-                        out_buf,
-                        req.0.req_id,
-                        ErrorCode::BadRequest,
-                        "Subscribe command can only be sent after handshake.".to_string(),
-                    )?;
-                    return Ok(());
-                }
-                let Ok(msg) = decode_body::<Subscribe>(req.1) else {
-                    Self::write_error(
-                        out_buf,
-                        req.0.req_id,
-                        ErrorCode::BadRequest,
-                        "Invalid or malformed Subscribe command.".to_string(),
-                    )?;
+                let Some(msg) = Self::decode_request::<Subscribe>(state, out_buf, req)? else {
                     return Ok(());
                 };
                 let ev = match subscriber_signal {
@@ -525,28 +495,32 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
                 encode_frame(req.0.req_id, &reply, out_buf, MAX_FRAME_LEN)
             }
             RequestType::Paste => {
-                if *state != State::Ready {
-                    Self::write_error(
-                        out_buf,
-                        req.0.req_id,
-                        ErrorCode::BadRequest,
-                        "Paste command can only be sent after handshake.".to_string(),
-                    )?;
-                    return Ok(());
-                }
-                let Ok(msg) = decode_body::<Paste>(req.1) else {
-                    Self::write_error(
-                        out_buf,
-                        req.0.req_id,
-                        ErrorCode::BadRequest,
-                        "Invalid or malformed Paste command.".to_string(),
-                    )?;
+                let Some(msg) = Self::decode_request::<Paste>(state, out_buf, req)? else {
                     return Ok(());
                 };
-
                 handler.paste(msg, sink.handle(req.0.req_id))?;
-
                 Ok(())
+            }
+        }
+    }
+
+    // None - the error reply is already written
+    fn decode_request<M: Message>(state: &State, out_buf: &mut Vec<u8>, req: (&Header, &[u8], RequestType)) -> Result<Option<M>, ProtocolError> {
+        if *state != State::Ready {
+            let message = format!("{:?} command can only be sent after handshake.", req.2);
+            Self::write_error(out_buf, req.0.req_id, ErrorCode::BadRequest, message)?;
+            return Ok(None);
+        }
+        match decode_body::<M>(req.1) {
+            Ok(msg) => Ok(Some(msg)),
+            Err(_) => {
+                Self::write_error(
+                    out_buf,
+                    req.0.req_id,
+                    ErrorCode::BadRequest,
+                    format!("Invalid or malformed {:?} command.", req.2),
+                )?;
+                Ok(None)
             }
         }
     }

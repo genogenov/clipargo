@@ -17,6 +17,7 @@ pub enum Change {
     Added(Item),
     Updated(Item),
     Removed(u64),
+    Cleared,
     Selection { is_primary: bool, id: Option<u64> },
 }
 

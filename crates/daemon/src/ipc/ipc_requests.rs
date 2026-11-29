@@ -15,6 +15,7 @@ use crate::ipc::message_handler::ReplyWaitHandle;
 pub enum IpcRequest {
     Restore { id: u64, reply: ReplyWaitHandle<Restore> },
     Paste { req: Paste, reply: ReplyWaitHandle<Paste> },
+    EntriesRemoved,
 }
 
 #[derive(Clone)]

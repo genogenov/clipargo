@@ -256,18 +256,29 @@ Pin      { id: u64, pinned: bool }
 PinReply {}
 ```
 Pinned entries are never evicted by the history limit and survive `Clear` by default.
+- The entry keeps its `seq`: pinning doesn't move it. `Updated` carries the change; pinning an
+  entry to the state it already has changes nothing and sends no event.
+- Unpinning evicts nothing right away: the history limit applies when an entry is added.
+- `not_found` for an unknown id.
 
 ### `Delete`
 ```
 Delete      { id: u64 }
 DeleteReply {}
 ```
+- Pinned entries can be deleted. `Removed` carries the change; `not_found` for an unknown id.
+- When the daemon offers the deleted entry as the selection, it offers the newest entry left
+  instead, or empties the selection when none is left. A selection an app owns stays as it is,
+  and its `SelectionChanged` id becomes `nil`.
 
 ### `Clear`
 ```
 Clear      { include_pinned: bool = false }
 ClearReply { removed: u64 }
 ```
+- `removed` counts the removed entries. A `Clear` that removes something sends one `Cleared`,
+  not a `Removed` per entry; one that removes nothing sends no event.
+- The selection follows the same rule as `Delete`.
 
 ### `Subscribe`
 ```
@@ -330,7 +341,7 @@ How a client applies them:
 - `Added` and `Updated` are **upserts by id**: insert the entry, or replace it if present.
 - `Removed` removes the entry if present.
 - `Cleared` means **the client's view is stale as a whole: re-`List` it**. The daemon sends
-  it after a `Clear` (from any client), and may send it after any other change that touches
+  it after a `Clear` that removed entries (from any client), and may send it after any other change that touches
   many entries at once. It carries no data on purpose: the client doesn't work out what
   survived (pinned entries, for example); `List` tells it. Events that arrive after
   `Cleared` are applied on top of the new `List` result, as usual. A client handles it the

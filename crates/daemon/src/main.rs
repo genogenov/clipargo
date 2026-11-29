@@ -103,6 +103,7 @@ impl Daemon {
         log_debug!("Spawning index..");
         let change_feed = Arc::new(ChangeFeed::default());
         let selection = SelectionHandle::new(change_feed.clone());
+        let (ipc_tx, ipc_requests) = ipc_request_channel()?;
         let (index_tx, snapshot) = index::spawn_index(
             MAX_HISTORY_LIMIT,
             log_tx.clone(),
@@ -110,6 +111,7 @@ impl Daemon {
             img_queue.clone(),
             store.payloads_dir(),
             change_feed.clone(),
+            ipc_tx.clone(),
         )?;
 
         log_debug!("Spawnig Img processing threads..");
@@ -125,8 +127,7 @@ impl Daemon {
         let jobs = JobList::new()?;
         let payloads_dir = store.payloads_dir();
 
-        let (ipc_tx, ipc_requests) = ipc_request_channel()?;
-        match server.start(snapshot.clone(), selection.clone(), change_feed, ipc_tx) {
+        match server.start(snapshot.clone(), selection.clone(), change_feed, ipc_tx, index_tx.clone()) {
             Ok(s) => s,
             Err(err) => {
                 return Err(io::Error::new(err.kind(), format!("Failed to start IPC server: {}", err)));
@@ -221,11 +222,17 @@ impl Daemon {
 
     fn handle_ipc_requests(&mut self) -> io::Result<()> {
         self.ipc_requests.reset_wait_event()?;
+        // checked once for every removal in the queue
+        let mut entries_removed = false;
         while let Some(req) = self.ipc_requests.try_next() {
             match req {
                 IpcRequest::Restore { id, reply } => self.restore_entry(id, reply),
                 IpcRequest::Paste { req, reply } => self.paste.request(&mut self.session, req, reply),
+                IpcRequest::EntriesRemoved => entries_removed = true,
             }
+        }
+        if entries_removed {
+            self.drop_removed_selections()?;
         }
         Ok(())
     }
@@ -264,6 +271,37 @@ impl Daemon {
             log_error!("Failed sending touch message to index: {e}");
         }
         self.seq_counter += 1;
+    }
+
+    // never keep offering a removed entry - offer the newest one left or clear the selection.
+    // an app's copy is left alone, only its entry is gone.
+    fn drop_removed_selections(&mut self) -> io::Result<()> {
+        let snapshot = self.snapshot.get_clone();
+        let in_history = |id: u64| snapshot.items.iter().any(|i| i.entry.id == id);
+        let selections = self.selection.get();
+        for (is_primary, selected) in [(false, selections.clipboard), (true, selections.primary)] {
+            if let Some(owned) = self.data_owner.entry_id(is_primary)
+                && !in_history(owned)
+            {
+                match snapshot.items.first().filter(|_| RESTORE_ON_CLEAR) {
+                    Some(latest) => match self.data_owner.restore(&mut self.session, latest.entry.clone(), is_primary) {
+                        Ok(()) => self.selection.set(is_primary, Some(latest.entry.id)),
+                        Err(e) => {
+                            log_error!("Failed to restore the latest entry after a removal: {e}");
+                            self.data_owner.clear(&mut self.session, is_primary)?;
+                            self.selection.set(is_primary, None);
+                        }
+                    },
+                    None => {
+                        self.data_owner.clear(&mut self.session, is_primary)?;
+                        self.selection.set(is_primary, None);
+                    }
+                }
+            } else if selected.is_some_and(|id| !in_history(id)) {
+                self.selection.set(is_primary, None);
+            }
+        }
+        Ok(())
     }
 
     fn pending_fetch(&mut self, is_primary: bool) -> &mut Option<JobId> {

@@ -13,13 +13,16 @@ use std::{
 use clipleaf_core::{ContentKind, log_debug, log_error, log_warn};
 use clipleaf_ipc::protocol::{
     handshake::{ErrorCode, ErrorReply},
-    v1::models::{Restore, RestoreReply},
+    v1::models::{Clear, ClearReply, Delete, DeleteReply, Pin, PinReply, Restore, RestoreReply},
 };
 
 use crate::{
     change_feed::{Change, ChangeFeed},
     image::{ImageJob, ImageSource},
-    ipc::message_handler::ReplyWaitHandle,
+    ipc::{
+        ipc_requests::{IpcRequest, IpcRequestSender},
+        message_handler::ReplyWaitHandle,
+    },
     storage::{
         Data, Entry, TypeMeta,
         wal::log::{LogMsg, Restored},
@@ -44,6 +47,19 @@ pub enum IndexMsg {
         seq: u64,
         time_ms: u64,
         reply: ReplyWaitHandle<Restore>,
+    },
+    Pin {
+        id: u64,
+        pinned: bool,
+        reply: ReplyWaitHandle<Pin>,
+    },
+    Delete {
+        id: u64,
+        reply: ReplyWaitHandle<Delete>,
+    },
+    Clear {
+        include_pinned: bool,
+        reply: ReplyWaitHandle<Clear>,
     },
 }
 
@@ -81,6 +97,7 @@ struct Index {
     img_queue: Arc<WorkQueue<ImageJob>>,
     payload_dir: Arc<Path>,
     change_feed: Arc<ChangeFeed>,
+    request_sender: IpcRequestSender,
 }
 
 impl Index {
@@ -105,13 +122,35 @@ impl Index {
                     let res = match self.touch(id, seq, time_ms) {
                         true => Ok(RestoreReply {}),
                         // evicted between the Wayland thread's lookup and here; the restore itself already happened.
-                        false => Err(ErrorReply {
-                            code: ErrorCode::NotFound,
-                            message: format!("entry {id} not found"),
-                        }),
+                        false => Err(not_found_error(id)),
                     };
                     if let Err(e) = reply.signal_reply(res) {
                         log_debug!("Could not send restore reply for entry {id}: {e}");
+                    }
+                }
+                IndexMsg::Pin { id, pinned, reply } => {
+                    let res = self.pin(id, pinned).then_some(PinReply {}).ok_or_else(|| not_found_error(id));
+                    if let Err(e) = reply.signal_reply(res) {
+                        log_debug!("Could not send pin reply for entry {id}: {e}");
+                    }
+                }
+                IndexMsg::Delete { id, reply } => {
+                    let deleted = self.delete(id);
+                    let res = deleted.then_some(DeleteReply {}).ok_or_else(|| not_found_error(id));
+                    if let Err(e) = reply.signal_reply(res) {
+                        log_debug!("Could not send delete reply for entry {id}: {e}");
+                    }
+                    if deleted {
+                        self.notify_removed();
+                    }
+                }
+                IndexMsg::Clear { include_pinned, reply } => {
+                    let removed = self.clear(include_pinned);
+                    if let Err(e) = reply.signal_reply(Ok(ClearReply { removed })) {
+                        log_debug!("Could not send clear reply: {e}");
+                    }
+                    if removed > 0 {
+                        self.notify_removed();
                     }
                 }
             }
@@ -157,15 +196,11 @@ impl Index {
             };
 
             let item = items.remove(i);
-            if let Some(val) = self.by_key.get(&item.entry.key)
-                && item.entry.id == *val
-            {
-                self.by_key.remove(&item.entry.key);
-            }
+            self.remove_and_unpin(&item);
             log_debug!("Evicting stale entry: {:?}", item);
 
             changes_vec.push(Change::Removed(item.entry.id));
-            if let Err(e) = self.log_sender.send(LogMsg::Delete(item)) {
+            if let Err(e) = self.log_sender.send(LogMsg::Evict(item)) {
                 log_error!("Failed sending message to WAL: {e}");
             }
         }
@@ -210,6 +245,81 @@ impl Index {
         log_debug!("Total entries {:?}.", items.len());
         self.publish(items, &[change]);
         true
+    }
+
+    fn pin(&mut self, id: u64, pinned: bool) -> bool {
+        let Some(pos) = self.current.items.iter().position(|i| i.entry.id == id) else {
+            return false;
+        };
+        if self.current.items[pos].pinned == pinned {
+            return true;
+        }
+
+        let mut items = self.current.items.clone();
+        let item = &mut items[pos];
+        item.pinned = pinned;
+        if pinned {
+            self.pinned_count += 1;
+        } else {
+            // unpinned over the limit - evicted by the next insert
+            self.pinned_count -= 1;
+        }
+        if let Err(e) = self.log_sender.send(LogMsg::Pin { id, pinned }) {
+            log_error!("Failed sending pin message to WAL: {e}");
+        }
+        let change = Change::Updated(item.clone());
+        self.publish(items, &[change]);
+        true
+    }
+
+    fn delete(&mut self, id: u64) -> bool {
+        let Some(pos) = self.current.items.iter().position(|i| i.entry.id == id) else {
+            return false;
+        };
+
+        let mut items = self.current.items.clone();
+        let item = items.remove(pos);
+        self.remove_and_unpin(&item);
+        log_debug!("Deleting entry: {:?}", item);
+        if let Err(e) = self.log_sender.send(LogMsg::Remove(vec![item])) {
+            log_error!("Failed sending message to WAL: {e}");
+        }
+        self.publish(items, &[Change::Removed(id)]);
+        true
+    }
+
+    fn clear(&mut self, include_pinned: bool) -> u64 {
+        let (kept, removed): (Vec<Item>, Vec<Item>) = self.current.items.iter().cloned().partition(|i| i.pinned && !include_pinned);
+        if removed.is_empty() {
+            return 0;
+        }
+
+        for item in &removed {
+            self.remove_and_unpin(item);
+        }
+        let count = removed.len() as u64;
+        log_debug!("Clearing {count} entries.");
+        if let Err(e) = self.log_sender.send(LogMsg::Remove(removed)) {
+            log_error!("Failed sending message to WAL: {e}");
+        }
+        self.publish(kept, &[Change::Cleared]);
+        count
+    }
+
+    fn remove_and_unpin(&mut self, item: &Item) {
+        if self.by_key.get(&item.entry.key) == Some(&item.entry.id) {
+            self.by_key.remove(&item.entry.key);
+        }
+        if item.pinned {
+            self.pinned_count -= 1;
+        }
+    }
+
+    // the wayland thread checks if it still offers a removed entry
+    fn notify_removed(&self) {
+        if let Err(e) = self.request_sender.send(IpcRequest::EntriesRemoved) {
+            log_error!("Failed to notify the Wayland thread of removed entries: {e}");
+        }
     }
 
     fn image_jobs<'a>(&'a self, entry: &'a Entry) -> impl Iterator<Item = ImageJob> + 'a {
@@ -279,6 +389,7 @@ pub fn spawn_index(
     img_queue: Arc<WorkQueue<ImageJob>>,
     payload_dir: Arc<Path>,
     change_feed: Arc<ChangeFeed>,
+    request_sender: IpcRequestSender,
 ) -> io::Result<(Sender<IndexMsg>, SnapshotHandle)> {
     let (tx, rx) = mpsc::channel();
 
@@ -295,8 +406,16 @@ pub fn spawn_index(
         img_queue,
         payload_dir,
         change_feed,
+        request_sender,
     };
 
     thread::Builder::new().name("index".into()).spawn(move || index.run(rx))?;
     Ok((tx, handle))
+}
+
+fn not_found_error(id: u64) -> ErrorReply {
+    ErrorReply {
+        code: ErrorCode::NotFound,
+        message: format!("entry {id} not found"),
+    }
 }

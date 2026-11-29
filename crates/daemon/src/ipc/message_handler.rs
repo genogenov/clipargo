@@ -11,7 +11,7 @@ use clipleaf_ipc::protocol::{
     error::ProtocolError,
     handshake::{ErrorCode, ErrorReply, Hello, HelloReply},
     header::MAX_FRAME_LEN,
-    v1::models::{Event, List, Paste, Restore, Subscribe, SubscribeReply},
+    v1::models::{Clear, Delete, Event, List, Paste, Pin, Restore, Subscribe, SubscribeReply},
 };
 
 pub type EncoderFn = Box<dyn FnOnce(&mut Vec<u8>) -> Result<(), ProtocolError> + Send>;
@@ -90,6 +90,12 @@ pub trait RequestMessageHandler: Send + Clone {
     fn restore(&mut self, req: Restore, reply: ReplyWaitHandle<Restore>) -> io::Result<()>;
 
     fn paste(&mut self, req: Paste, reply: ReplyWaitHandle<Paste>) -> io::Result<()>;
+
+    fn pin(&mut self, req: Pin, reply: ReplyWaitHandle<Pin>) -> io::Result<()>;
+
+    fn delete(&mut self, req: Delete, reply: ReplyWaitHandle<Delete>) -> io::Result<()>;
+
+    fn clear(&mut self, req: Clear, reply: ReplyWaitHandle<Clear>) -> io::Result<()>;
 
     fn subscribe(&mut self, msg: Subscribe, subscribe_signal: &Arc<EventFd>) -> SubscribeReply;
 

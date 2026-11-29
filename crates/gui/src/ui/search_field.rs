@@ -105,6 +105,10 @@ impl SearchField {
         self.entry.add_controller(keys);
     }
 
+    pub fn cursor_at_end(&self) -> bool {
+        self.entry.selection_bounds().is_none() && self.entry.position() == self.entry.text().chars().count() as i32
+    }
+
     pub fn focus(&self) {
         self.entry.grab_focus();
     }

@@ -8,11 +8,14 @@ use clipleaf_ipc::search::{MatchMode, Query, QueryChange};
 
 use gtk4::{
     CustomFilter, FilterChange, FilterListModel, ListScrollFlags, ListView, ScrolledWindow, SignalListItemFactory, SingleSelection, SliceListModel,
-    gio::{self, prelude::ListModelExt},
+    gio::{
+        self,
+        prelude::{ActionMapExt, ListModelExt},
+    },
     glib::{
         self,
         object::{Cast, CastNone},
-        variant::ToVariant,
+        variant::{StaticVariantType, ToVariant},
     },
     prelude::{BoxExt, EventControllerExt, FilterExt, GestureSingleExt, ListItemExt, WidgetExt},
 };
@@ -29,6 +32,9 @@ use crate::{
 // TODO: replace with the match mode setting
 const MATCH_MODE: MatchMode = MatchMode::Literal;
 
+// the store's order: pinned first, then newest first
+type SortKey = (bool, u64);
+
 pub struct ItemList {
     item_list: gio::ListStore,
     query: Rc<RefCell<Query>>,
@@ -38,12 +44,13 @@ pub struct ItemList {
     pages: Pages,
     footer: gtk4::Box,
     stagger: Rc<RowStagger>,
-    // id -> seq of every entry in the store, to find one by binary search
-    seqs: RefCell<HashMap<u64, u64>>,
+    sort_key_map: RefCell<HashMap<u64, SortKey>>,
     selection: SingleSelection,
     list_window: ScrolledWindow,
     empty_label: gtk4::Label,
     list_view: ListView,
+    // "row.pin" and "row.delete" - the row buttons' actions
+    row_actions: gio::SimpleActionGroup,
     pub root: gtk4::Box,
     _factory: SignalListItemFactory,
 }
@@ -91,6 +98,8 @@ impl ItemList {
             }
         });
         list_view.add_controller(click);
+        let row_actions = gio::SimpleActionGroup::new();
+        list_view.insert_action_group("row", Some(&row_actions));
 
         factory.connect_setup(|_, obj| {
             let Some(list_item) = obj.downcast_ref::<gtk4::ListItem>() else { return };
@@ -153,10 +162,11 @@ impl ItemList {
             pages,
             footer,
             stagger,
-            seqs: RefCell::default(),
+            sort_key_map: RefCell::default(),
             selection,
             list_window,
             list_view,
+            row_actions,
             _factory: factory,
             empty_label,
             root,
@@ -164,7 +174,7 @@ impl ItemList {
     }
 
     pub fn reset(&self) {
-        self.seqs.borrow_mut().clear();
+        self.sort_key_map.borrow_mut().clear();
         self.pages.set_unfetched(0);
         self.item_list.remove_all();
         self.pages.rewind();
@@ -172,8 +182,9 @@ impl ItemList {
         self.show_results();
     }
 
-    /// The next older entries, below everything in the list. The worker drops the changes to
-    /// entries a page still has to bring, so none of these is in the list yet.
+    /// The next older entries: its pinned ones below the pinned ones in the list, the rest below
+    /// everything. The worker drops the changes to entries a page still has to bring, so none of
+    /// these is in the list yet.
     pub fn append_page(&self, items: Vec<HistoryItem>, remaining: u64) {
         self.pages.set_unfetched(remaining);
         if items.is_empty() {
@@ -181,16 +192,21 @@ impl ItemList {
             return;
         }
         let was_empty = self.item_list.n_items() == 0;
-        let page: Vec<_> = items
+        let (pinned, page): (Vec<_>, Vec<_>) = items
             .into_iter()
             .map(|item| {
-                self.seqs.borrow_mut().insert(item.summary.id, item.summary.seq);
+                self.sort_key_map
+                    .borrow_mut()
+                    .insert(item.summary.id, (item.summary.pinned, item.summary.seq));
                 glib::BoxedAnyObject::new(item)
             })
-            .collect();
+            .partition(|obj| history_item(obj).summary.pinned);
         if was_empty {
             // the first page builds every row - staggered like a widening
             self.stagger.render_more_rows(&self.list_view);
+        }
+        if !pinned.is_empty() {
+            self.item_list.splice(self.position_for((false, u64::MAX)), 0, &pinned);
         }
         self.item_list.splice(self.item_list.n_items(), 0, &page);
         if was_empty {
@@ -202,12 +218,12 @@ impl ItemList {
 
     /// A new or changed entry: moved to where its seq puts it.
     pub fn upsert(&self, item: HistoryItem) {
-        let (id, seq) = (item.summary.id, item.summary.seq);
+        let (id, key) = (item.summary.id, (item.summary.pinned, item.summary.seq));
         let on_top = matches!(self.selection.selected(), 0 | gtk4::INVALID_LIST_POSITION);
         let obj = glib::BoxedAnyObject::new(item);
-        let old = self.seqs.borrow_mut().insert(id, seq);
-        let pos = match old.and_then(|old_seq| self.position_of(id, old_seq).map(|pos| (pos, old_seq))) {
-            Some((pos, old_seq)) if old_seq == seq => {
+        let old = self.sort_key_map.borrow_mut().insert(id, key);
+        let pos = match old.and_then(|old_key| self.position_of(id, old_key).map(|pos| (pos, old_key))) {
+            Some((pos, old_key)) if old_key == key => {
                 self.item_list.splice(pos, 1, &[obj]);
                 pos
             }
@@ -215,7 +231,7 @@ impl ItemList {
                 if let Some((old_pos, _)) = old {
                     self.item_list.remove(old_pos);
                 }
-                let pos = self.position_for(seq);
+                let pos = self.position_for(key);
                 self.item_list.insert(pos, &obj);
                 pos
             }
@@ -228,8 +244,8 @@ impl ItemList {
     }
 
     pub fn remove(&self, id: u64) {
-        let Some(seq) = self.seqs.borrow_mut().remove(&id) else { return };
-        if let Some(pos) = self.position_of(id, seq) {
+        let Some(key) = self.sort_key_map.borrow_mut().remove(&id) else { return };
+        if let Some(pos) = self.position_of(id, key) {
             self.item_list.remove(pos);
         }
         if self.pages.clamp(self.filtered.n_items()) {
@@ -241,12 +257,12 @@ impl ItemList {
         }
     }
 
-    // the store is newest first: the number of entries with a higher seq
-    fn position_for(&self, seq: u64) -> u32 {
+    // the number of entries sorted before "key"
+    fn position_for(&self, key: SortKey) -> u32 {
         let (mut lo, mut hi) = (0, self.item_list.n_items());
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            if self.seq_at(mid) > seq {
+            if self.key_at(mid) > key {
                 lo = mid + 1;
             } else {
                 hi = mid;
@@ -255,17 +271,20 @@ impl ItemList {
         lo
     }
 
-    fn position_of(&self, id: u64, seq: u64) -> Option<u32> {
-        let pos = self.position_for(seq);
+    fn position_of(&self, id: u64, key: SortKey) -> Option<u32> {
+        let pos = self.position_for(key);
         let boxed = self.item_list.item(pos).and_downcast::<glib::BoxedAnyObject>()?;
         (history_item(&boxed).summary.id == id).then_some(pos)
     }
 
-    fn seq_at(&self, pos: u32) -> u64 {
+    fn key_at(&self, pos: u32) -> SortKey {
         self.item_list
             .item(pos)
             .and_downcast::<glib::BoxedAnyObject>()
-            .map_or(0, |boxed| history_item(&boxed).summary.seq)
+            .map_or((false, 0), |boxed| {
+                let summary = &history_item(&boxed).summary;
+                (summary.pinned, summary.seq)
+            })
     }
 
     pub fn set_query(&self, text: &str) {
@@ -318,7 +337,6 @@ impl ItemList {
         });
     }
 
-    /// Moves the selection by `delta` rows, clamped to the shown ones.
     pub fn move_selection(&self, delta: i32) {
         let shown = self.selection.n_items();
         if shown == 0 {
@@ -333,8 +351,33 @@ impl ItemList {
     }
 
     pub fn selected_id(&self) -> Option<u64> {
+        self.selected_entry().map(|(id, _)| id)
+    }
+
+    pub fn selected_entry(&self) -> Option<(u64, bool)> {
         let boxed = self.selection.selected_item().and_downcast::<glib::BoxedAnyObject>()?;
-        Some(history_item(&boxed).summary.id)
+        let summary = &history_item(&boxed).summary;
+        Some((summary.id, summary.pinned))
+    }
+
+    pub fn connect_pin(&self, f: impl Fn(u64, bool) + 'static) {
+        let action = gio::SimpleAction::new("pin", Some(&<(u64, bool)>::static_variant_type()));
+        action.connect_activate(move |_, target| {
+            if let Some((id, pinned)) = target.and_then(|t| t.get::<(u64, bool)>()) {
+                f(id, pinned);
+            }
+        });
+        self.row_actions.add_action(&action);
+    }
+
+    pub fn connect_delete(&self, f: impl Fn(u64) + 'static) {
+        let action = gio::SimpleAction::new("delete", Some(&u64::static_variant_type()));
+        action.connect_activate(move |_, target| {
+            if let Some(id) = target.and_then(|t| t.get::<u64>()) {
+                f(id);
+            }
+        });
+        self.row_actions.add_action(&action);
     }
 
     /// Selects the newest shown entry and updates the labels.

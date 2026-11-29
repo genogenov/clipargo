@@ -43,6 +43,7 @@ pub enum RestoreOp {
     Delete { id: u64 },
     Touch { id: u64, seq: u64, time_ms: u64 },
     Thumb { id: u64, type_index: u32, meta: TypeMeta },
+    Pin { id: u64, pinned: bool },
 }
 
 #[derive(Debug)]
@@ -59,6 +60,7 @@ const INSERT_TYPE: u8 = 1;
 const DELETE_TYPE: u8 = 2;
 const TOUCH_TYPE: u8 = 3;
 const THUMB_TYPE: u8 = 4;
+const PIN_TYPE: u8 = 5;
 
 pub fn encode_header(h: &Header, buff: &mut [u8; HEADER_LEN]) {
     let mut offset = 0;
@@ -128,6 +130,13 @@ pub fn encode_touch(id: u64, seq: u64, time_ms: u64, mut writer: RecordWriter, s
     writer.u64(seq);
     writer.u64(time_ms);
 
+    writer.finish_with_checksum_salt(salt)
+}
+
+pub fn encode_pin(id: u64, pinned: bool, mut writer: RecordWriter, salt: u64) -> Result<usize, WalError> {
+    writer.u8(PIN_TYPE);
+    writer.u64(id);
+    writer.bool(pinned);
     writer.finish_with_checksum_salt(salt)
 }
 
@@ -225,6 +234,15 @@ pub fn decode_record(buff: &[u8], salt: u64) -> Result<RestoreRecord, WalError> 
             Ok(RestoreRecord {
                 size_on_disk: total_len,
                 op: RestoreOp::Thumb { id, type_index, meta },
+            })
+        }
+        PIN_TYPE => {
+            let (id, rest) = read_u64(rest)?;
+            let (pinned, _) = read_bool(rest)?;
+
+            Ok(RestoreRecord {
+                size_on_disk: total_len,
+                op: RestoreOp::Pin { id, pinned },
             })
         }
         t => Err(WalError::UnknownType((total_len, t))),

@@ -2,7 +2,7 @@ use std::{
     io,
     sync::{
         Arc,
-        mpsc::{Receiver, TryRecvError},
+        mpsc::{Receiver, Sender, TryRecvError},
     },
 };
 
@@ -15,14 +15,14 @@ use clipleaf_core::{
 use clipleaf_ipc::protocol::{
     handshake::{ErrorCode, ErrorReply, Hello, HelloReply},
     v1::models::{
-        Added, EntrySummary, Event, EventSelection, FileOp, Kind, List, ListReply, Paste, Removed, Restore, Selection, SelectionChanged, Subscribe,
-        SubscribeReply, Thumb, TypeSummary, Updated,
+        Added, Clear, Delete, EntrySummary, Event, EventSelection, FileOp, Kind, List, ListReply, Paste, Pin, Removed, Restore, Selection,
+        SelectionChanged, Subscribe, SubscribeReply, Thumb, TypeSummary, Updated,
     },
 };
 
 use crate::{
     change_feed::{Change, ChangeFeed},
-    index::{Item, SnapshotHandle},
+    index::{IndexMsg, Item, SnapshotHandle},
     ipc::{
         ipc_requests::{IpcRequest, IpcRequestSender},
         message_handler::{ReplyWaitHandle, RequestMessageHandler},
@@ -40,17 +40,25 @@ pub struct HandlerV1 {
     selection: SelectionHandle,
     change_feed: Arc<ChangeFeed>,
     request_sender: IpcRequestSender,
+    index_sender: Sender<IndexMsg>,
     subscription: Option<(Receiver<Change>, Arc<EventFd>)>,
     thumbs: bool,
 }
 
 impl HandlerV1 {
-    pub fn new(snapshot: SnapshotHandle, selection: SelectionHandle, change_feed: Arc<ChangeFeed>, request_sender: IpcRequestSender) -> Self {
+    pub fn new(
+        snapshot: SnapshotHandle,
+        selection: SelectionHandle,
+        change_feed: Arc<ChangeFeed>,
+        request_sender: IpcRequestSender,
+        index_sender: Sender<IndexMsg>,
+    ) -> Self {
         Self {
             snapshot,
             selection,
             change_feed,
             request_sender,
+            index_sender,
             subscription: None,
             thumbs: false,
         }
@@ -64,6 +72,7 @@ impl Clone for HandlerV1 {
             self.selection.clone(),
             self.change_feed.clone(),
             self.request_sender.clone(),
+            self.index_sender.clone(),
         )
     }
 }
@@ -125,9 +134,36 @@ impl RequestMessageHandler for HandlerV1 {
     }
 
     fn paste(&mut self, req: Paste, reply: ReplyWaitHandle<Paste>) -> io::Result<()> {
-        // On a send error the dropped handle replies with Error "internal".
         if let Err(e) = self.request_sender.send(IpcRequest::Paste { req, reply }) {
             log_error!("Failed to queue a paste: {e}");
+        }
+        Ok(())
+    }
+
+    fn pin(&mut self, req: Pin, reply: ReplyWaitHandle<Pin>) -> io::Result<()> {
+        if let Err(e) = self.index_sender.send(IndexMsg::Pin {
+            id: req.id,
+            pinned: req.pinned,
+            reply,
+        }) {
+            log_error!("Failed to queue pin of entry {}: {e}", req.id);
+        }
+        Ok(())
+    }
+
+    fn delete(&mut self, req: Delete, reply: ReplyWaitHandle<Delete>) -> io::Result<()> {
+        if let Err(e) = self.index_sender.send(IndexMsg::Delete { id: req.id, reply }) {
+            log_error!("Failed to queue delete of entry {}: {e}", req.id);
+        }
+        Ok(())
+    }
+
+    fn clear(&mut self, req: Clear, reply: ReplyWaitHandle<Clear>) -> io::Result<()> {
+        if let Err(e) = self.index_sender.send(IndexMsg::Clear {
+            include_pinned: req.include_pinned,
+            reply,
+        }) {
+            log_error!("Failed to queue clear: {e}");
         }
         Ok(())
     }
@@ -163,6 +199,7 @@ impl RequestMessageHandler for HandlerV1 {
                 entry: build_summary(&item, self.thumbs),
             }),
             Change::Removed(id) => Event::Removed(Removed { id }),
+            Change::Cleared => Event::Cleared,
             Change::Selection { is_primary, id } => Event::SelectionChanged(SelectionChanged {
                 selection: if is_primary {
                     EventSelection::Primary
