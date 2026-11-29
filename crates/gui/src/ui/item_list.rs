@@ -324,6 +324,15 @@ impl ItemList {
         self.show_results();
     }
 
+    /// Page 0 with its top entry selected, also when it is already on page 0.
+    pub fn rewind(&self) {
+        if self.pages.current() == 0 {
+            self.show_results();
+        } else {
+            self.set_page(0);
+        }
+    }
+
     pub fn turn_page(&self, delta: i32) {
         self.set_page(self.pages.current().saturating_add_signed(delta));
     }
@@ -745,6 +754,18 @@ mod tests {
             assert_eq!(stored(&list), [2, 4, 3, 1]);
             list.remove(2);
             assert_eq!(stored(&list), [4, 3, 1]);
+        });
+    }
+
+    #[test]
+    fn rewind_selects_the_top_entry_again_also_when_already_on_page_0() {
+        gtk_test(|| {
+            let list = ItemList::new();
+            list.append_page(items(5, 1), 0);
+            list.move_selection(2);
+            assert_eq!(list.selected_id(), Some(3));
+            list.rewind();
+            assert_eq!(list.selected_id(), Some(5));
         });
     }
 }

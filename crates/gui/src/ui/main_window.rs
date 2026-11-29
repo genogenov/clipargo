@@ -308,7 +308,7 @@ impl MainWindow {
         }
         // After the paste request: widening the list back re-creates rows, which can take a while.
         self.search_field.clear();
-        self.item_list.set_page(0);
+        self.item_list.rewind();
     }
 
     // The keys are typed with the user's layout and locks, so the app stays in them.
@@ -371,7 +371,7 @@ impl MainWindow {
     pub fn hide(&self) {
         self.unmap();
         self.search_field.clear();
-        self.item_list.set_page(0);
+        self.item_list.rewind();
     }
     fn unmap(&self) {
         self.win.set_visible(false);
