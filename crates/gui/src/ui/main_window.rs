@@ -43,8 +43,8 @@ pub struct MainWindow {
     clear_dialog: ClearDialog,
     offline_label: gtk4::Label,
     restore_pending: Cell<bool>,
-    // a held key acts once
-    history_key_held: Cell<bool>,
+    // the key code of a held history key - it acts once
+    history_key_held: Cell<Option<u32>>,
 }
 
 impl MainWindow {
@@ -113,7 +113,7 @@ impl MainWindow {
             clear_dialog,
             offline_label,
             restore_pending: Cell::new(false),
-            history_key_held: Cell::new(false),
+            history_key_held: Cell::new(None),
         });
 
         let p = main.clone();
@@ -165,17 +165,22 @@ impl MainWindow {
         let history_keys = gtk4::EventControllerKey::new();
         history_keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
         let p = main.clone();
-        history_keys.connect_key_pressed(move |c, _, _, _| {
+        history_keys.connect_key_pressed(move |c, _, keycode, _| {
             let Some(key) = p.history_key(c) else {
                 return glib::Propagation::Proceed;
             };
-            if !p.history_key_held.replace(true) {
+            if p.history_key_held.replace(Some(keycode)) != Some(keycode) {
                 p.apply_history_key(key);
             }
             glib::Propagation::Stop
         });
         let p = main.clone();
-        history_keys.connect_key_released(move |_, _, _, _| p.history_key_held.set(false));
+        history_keys.connect_key_released(move |_, _, keycode, _| {
+            // not on a modifier's release - Delete is still held
+            if p.history_key_held.get() == Some(keycode) {
+                p.history_key_held.set(None);
+            }
+        });
         win.add_controller(history_keys);
 
         // click outside the card = a click on our own transparent backdrop → hide
@@ -197,9 +202,13 @@ impl MainWindow {
     }
 
     fn history_key(&self, c: &gtk4::EventControllerKey) -> Option<HistoryKey> {
+        // the keys belong to the input method until its text is committed
+        if self.search_field.is_composing() {
+            return None;
+        }
         let ev = c.current_event().and_then(|e| e.downcast::<gdk::KeyEvent>().ok())?;
-        // layout independent, like GTK's own shortcuts
-        let is = |key: gdk::Key, mods: gdk::ModifierType| ev.matches(key, mods) == gdk::KeyMatch::Exact;
+        // partial - the same key in another layout (Ctrl+P on a cyrillic one), like GTK's own shortcuts
+        let is = |key: gdk::Key, mods: gdk::ModifierType| ev.matches(key, mods) != gdk::KeyMatch::None;
         let delete = |mods: gdk::ModifierType| is(gdk::Key::Delete, mods) || is(gdk::Key::KP_Delete, mods);
         if delete(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK) {
             Some(HistoryKey::Clear)
@@ -241,9 +250,8 @@ impl MainWindow {
     }
 
     fn open_clear_dialog(&self) {
-        // nothing under the dialog takes the focus or a click
-        self.card.set_sensitive(false);
         self.clear_dialog.open();
+        self.card.set_sensitive(false);
     }
 
     fn close_clear_dialog(&self) {
@@ -362,14 +370,15 @@ impl MainWindow {
     }
     pub fn hide(&self) {
         self.unmap();
-        self.clear_dialog.close();
-        self.card.set_sensitive(true);
-        self.history_key_held.set(false);
         self.search_field.clear();
         self.item_list.set_page(0);
     }
     fn unmap(&self) {
         self.win.set_visible(false);
+        self.clear_dialog.close();
+        self.card.set_sensitive(true);
+        // its release goes to whatever has the focus now
+        self.history_key_held.set(None);
         let _ = self.client_sender.try_publish(ClientCommand::SetHidden);
     }
 

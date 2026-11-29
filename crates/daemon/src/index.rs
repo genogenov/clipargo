@@ -374,11 +374,12 @@ impl Index {
 
     fn publish(&mut self, items: Vec<Item>, changes: &[Change]) {
         self.current = Arc::new(Snapshot { items });
-        let old = mem::replace(&mut *self.shared.get(), self.current.clone());
         // make sure to drop the old mutex guard,
         // so if there are old entries running cleanups (e.g. drop files) we do not gold the lock and snapshot.get_clone() doesnt wait except for this small swap in place.
-        drop(old);
+        let old = mem::replace(&mut *self.shared.get(), self.current.clone());
         self.change_feed.publish(changes);
+        // after the events - freeing a big snapshot takes a while
+        drop(old);
     }
 }
 

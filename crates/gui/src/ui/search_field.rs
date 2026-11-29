@@ -11,6 +11,7 @@ const PAGE_ROWS: i32 = 5;
 pub struct SearchField {
     pub root: gtk4::Box,
     entry: gtk4::SearchEntry,
+    composing: Rc<Cell<bool>>,
 }
 
 impl SearchField {
@@ -37,7 +38,8 @@ impl SearchField {
             css.load_from_string(&format!(".clipleaf-search-field.collapsed {{ margin-top: -{height}px; }}"));
             gtk4::style_context_add_provider_for_display(&entry.display(), &css, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
         });
-        connect_active_changed(&entry, |entry, active| {
+        let composing = Rc::new(Cell::new(false));
+        connect_active_changed(&entry, composing.clone(), |entry, active| {
             if active {
                 entry.remove_css_class("instant");
                 entry.remove_css_class("collapsed");
@@ -46,7 +48,7 @@ impl SearchField {
             }
         });
 
-        Self { root, entry }
+        Self { root, entry, composing }
     }
 
     pub fn connect_query_changed(&self, f: impl Fn(&str) + 'static) {
@@ -105,6 +107,10 @@ impl SearchField {
         self.entry.add_controller(keys);
     }
 
+    pub fn is_composing(&self) -> bool {
+        self.composing.get()
+    }
+
     pub fn cursor_at_end(&self) -> bool {
         self.entry.selection_bounds().is_none() && self.entry.position() == self.entry.text().chars().count() as i32
     }
@@ -118,6 +124,9 @@ impl SearchField {
     /// until the field is active again.
     pub fn clear(&self) {
         self.entry.add_css_class("instant");
+        // resets the input method - set_text("") doesn't when the text is already empty.
+        // first: one that commits its uncommitted text on a reset gets cleared too.
+        self.entry.set_position(0);
         self.entry.set_text("");
     }
 }
@@ -125,8 +134,7 @@ impl SearchField {
 /// `f` gets whether the field is active: it has text, or an input method is composing. Its
 /// uncommitted text (pinyin before a character is picked) isn't in the entry's text yet, but it
 /// must be visible.
-fn connect_active_changed(entry: &gtk4::SearchEntry, f: impl Fn(&gtk4::SearchEntry, bool) + 'static) {
-    let composing = Rc::new(Cell::new(false));
+fn connect_active_changed(entry: &gtk4::SearchEntry, composing: Rc<Cell<bool>>, f: impl Fn(&gtk4::SearchEntry, bool) + 'static) {
     let update = {
         let composing = composing.clone();
         move |entry: &gtk4::SearchEntry| f(entry, composing.get() || !entry.text().is_empty())
