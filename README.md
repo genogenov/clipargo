@@ -50,7 +50,8 @@ Inspired by [wl-clipboard](https://github.com/bugaevc/wl-clipboard).
   - [x] Restore the picked entry with Enter or a click
   - [x] Paste into the focused app after picking
   - [x] Type to search: case-insensitive in every script, instant on every keystroke, over the text and file names in the list
-  - [ ] Live updates while open
+  - [x] The whole history however large it is, in pages of 100
+  - [x] Live updates while open
   - [ ] Pin, delete and clear
   - [ ] Switch between an entry's types (text, image, files) and restore only the one shown
   - [ ] Full CSS theming: documented element names, live reload

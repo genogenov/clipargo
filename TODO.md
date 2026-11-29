@@ -1,7 +1,7 @@
 # Todo
 
 - History daemon `clipleafd`
-  - Control interface for the UIs and scripts: list, status, restore, pin, delete, clear, live updates (the connection handshake works today)
+  - Control interface: status, pin, delete and clear (list, restore, paste and live updates work today)
   - Case-insensitive search over the full content of every entry, file names included
   - Config file for every setting that is hardcoded today (restore behavior, primary selection, history size, image types, limits and more)
   - Clean shutdown on SIGTERM, a systemd user service, setup docs for Hyprland, sway and others
@@ -12,8 +12,7 @@
   - Tests and benchmarks: copy-to-recorded time, pastes served by the daemon, memory, compared with cursor-clip
 - GUI `clipleaf-default-gui`
   - Config file for every setting that is hardcoded today, with a checkbox in the pop-up that turns auto-paste on or off and remembers the choice
-  - Live updates while open, daemon status
-  - Show the whole history however large it is, not only the newest 100
+  - Daemon status (entry count, history limit) in the pop-up
   - Pin, delete and clear
   - Theming pass: documented element names and state classes, live reload of `style.css`
   - Large preview of the original image

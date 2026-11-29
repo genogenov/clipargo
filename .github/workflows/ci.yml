@@ -61,7 +61,10 @@ jobs:
           # the newest GTK
           - { os: ubuntu-24.04, image: "archlinux:latest" }
     runs-on: ${{ matrix.os }}
-    container: ${{ matrix.image }}
+    container:
+      image: ${{ matrix.image }}
+      # Arch's sway has the file capability cap_sys_nice=ep: without it in the bounding set, exec fails with EPERM
+      options: --cap-add=SYS_NICE
     steps:
       - name: System packages (Debian)
         if: startsWith(matrix.image, 'debian')
