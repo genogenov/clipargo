@@ -25,6 +25,8 @@ const PAGE_LEN: u32 = 100;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
 // only catches a stuck daemon - a short one under load would start the paging over
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
+// more events than this in one read means we're behind: reloading the history is cheaper than applying them
+const MAX_DRAIN_EVENTS: usize = 512;
 
 pub enum ClientCommand {
     SetVisible,
@@ -159,7 +161,6 @@ impl DaemonClient {
         }
     }
 
-    /// Subscribes and pages the whole history from the top.
     fn reset_subscription(&mut self, client: &mut Client) -> Result<(), ClientError> {
         client.call(&Subscribe { thumbs: true })?;
         // whatever came before the reply is already in its baseline
@@ -171,9 +172,14 @@ impl DaemonClient {
         Ok(())
     }
 
-    /// One turn while connected: the events read so far, the next page while paging, then commands.
     fn run_cycle(&mut self, client: &mut Client) -> Result<(), ClientError> {
+        let mut drained = 0;
         while let Some(event) = Self::next_event(client.next_event(Some(Duration::ZERO)))? {
+            drained += 1;
+            if drained > MAX_DRAIN_EVENTS {
+                self.reset_subscription(client)?;
+                break;
+            }
             self.publish_event(client, event)?;
         }
 
@@ -231,7 +237,6 @@ impl DaemonClient {
         Ok(())
     }
 
-    /// A full client queue becomes a `Cleared`: either way the history starts over.
     fn next_event(res: Result<Option<Event>, ClientError>) -> Result<Option<Event>, ClientError> {
         match res {
             Err(ClientError::EventQueueFull) => Ok(Some(Event::Cleared)),
@@ -239,7 +244,6 @@ impl DaemonClient {
         }
     }
 
-    /// Returns true when it started over.
     fn publish_event(&mut self, client: &mut Client, event: Event) -> Result<bool, ClientError> {
         let connection_id = self.connection_id;
         let ev = match event {
@@ -644,6 +648,60 @@ mod tests {
             published(&f.events),
             ["Connected 1", "Reset 1", "Page [10 9 8] +7", "Reset 1", "Page [12 11] +0"]
         );
+    }
+
+    /// `n` removals, all in the socket before the worker reads.
+    fn removals(n: u64) -> (Vec<u8>, Vec<String>) {
+        let mut out = Vec::new();
+        for id in 0..n {
+            out.extend(frame(0, &Removed { id }));
+        }
+        (out, (0..n).map(|id| format!("Removed {id}")).collect())
+    }
+
+    #[test]
+    fn more_events_waiting_than_the_drain_limit_start_over_instead_of_applying_the_rest() {
+        let mut f = connected();
+        f.worker.next_page = None; // every page is in
+        let (mut out, removed) = removals(MAX_DRAIN_EVENTS as u64 + 1);
+        out.extend(frame(
+            3,
+            &SubscribeReply {
+                entries: 2,
+                clipboard_id: None,
+                primary_id: None,
+            },
+        ));
+        out.extend(page(4, &[2, 1], 0));
+        f.peer.send(&out);
+        // wakes the turn's wait if the worker doesn't start over
+        f.commands.publish(ClientCommand::SetVisible).unwrap();
+        f.worker.run_cycle(&mut f.client).unwrap();
+
+        assert_eq!(f.peer.recv::<Subscribe>(), (3, Subscribe { thumbs: true }));
+        assert_eq!(f.peer.recv::<List>().1.before_seq, Some(u64::MAX));
+        let mut expected = vec!["Connected 1".to_string(), "Reset 1".into()];
+        expected.extend_from_slice(&removed[..MAX_DRAIN_EVENTS]);
+        expected.extend(["Reset 1".into(), "Page [2 1] +0".into()]);
+        assert_eq!(published(&f.events), expected);
+    }
+
+    #[test]
+    fn events_up_to_the_drain_limit_are_all_applied() {
+        let mut f = connected();
+        f.worker.next_page = None;
+        let (out, removed) = removals(MAX_DRAIN_EVENTS as u64);
+        f.peer.send(&out);
+        f.commands.publish(ClientCommand::SetVisible).unwrap();
+        f.worker.run_cycle(&mut f.client).unwrap();
+
+        let mut expected = vec!["Connected 1".to_string(), "Reset 1".into()];
+        expected.extend(removed);
+        assert_eq!(published(&f.events), expected);
+        // and no new Subscribe
+        f.peer.stream.set_nonblocking(true).unwrap();
+        let err = f.peer.reader.fill_from(&mut f.peer.stream).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::WouldBlock);
     }
 
     #[test]

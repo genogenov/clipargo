@@ -134,9 +134,7 @@ impl RequestMessageHandler for HandlerV1 {
 
     fn subscribe(&mut self, msg: Subscribe, subscribe_signal: &Arc<EventFd>) -> SubscribeReply {
         self.thumbs = msg.thumbs;
-        if self.subscription.is_none() {
-            self.subscription = Some((self.change_feed.subscribe(subscribe_signal), subscribe_signal.clone()));
-        }
+        self.subscription = Some((self.change_feed.subscribe(subscribe_signal), subscribe_signal.clone()));
 
         let selection = self.selection.get();
         SubscribeReply {

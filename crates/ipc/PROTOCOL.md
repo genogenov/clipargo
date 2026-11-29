@@ -277,7 +277,8 @@ SubscribeReply { entries: u64, clipboard_id: u64?, primary_id: u64? }
 Starts the event stream on this connection (§7). `thumbs` works as it does in `List`. The
 reply is the state the stream starts from: the number of history entries, and the entry each
 selection holds (as in `Status`); events describe changes after it. A second `Subscribe` on
-the same connection updates `thumbs` and returns the current state again.
+the same connection updates `thumbs`, returns the current state again and drops the changes
+not sent yet: the events after its reply describe changes after that state.
 
 ### `EntrySummary`
 ```

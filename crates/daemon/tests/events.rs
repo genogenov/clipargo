@@ -363,6 +363,35 @@ fn a_subscriber_that_stops_reading_gets_its_queued_changes_then_cleared_then_the
 }
 
 #[test]
+fn a_second_subscribe_drops_the_changes_still_queued_and_only_later_ones_follow_its_reply() {
+    let mut daemon = Daemon::start();
+    let mut reader = client(&mut daemon);
+    subscribe(&mut reader, false);
+    let mut stalled = client(&mut daemon);
+    subscribe(&mut stalled, false);
+
+    // About 2 MB of events: past the socket buffer and the 1 MiB the daemon encodes for a
+    // connection that doesn't read, so the last copies' changes wait in its queue (well under
+    // the 1024 that would drop it).
+    for i in 0..400usize {
+        let body: Vec<u8> = format!("{i:05} ").bytes().cycle().take(6 * 1024).collect();
+        copy_seen(&mut daemon, &mut reader, &body);
+    }
+
+    let reply = subscribe(&mut stalled, false);
+    assert_eq!(reply.entries, LIMIT as u64);
+    // everything sent before the reply is in its state
+    stalled.discard_queued_events();
+
+    let later = copy_seen(&mut daemon, &mut reader, b"later");
+    let mut stalled_later = Vec::new();
+    while stalled_later.len() < later.len() {
+        stalled_later.push(next(&mut stalled));
+    }
+    assert!(stalled_later == later, "{stalled_later:?}\n!=\n{later:?}");
+}
+
+#[test]
 fn a_new_copy_is_added_before_the_selection_names_it() {
     let mut daemon = Daemon::start();
     let mut c = client(&mut daemon);
