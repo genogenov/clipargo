@@ -1,6 +1,9 @@
 use std::{
-    fmt,
+    env, fmt,
+    fs::File,
     io::{self, IsTerminal, Write},
+    os::{fd::AsFd, unix::fs::MetadataExt},
+    panic,
     sync::{
         LazyLock,
         atomic::{self, AtomicBool},
@@ -87,6 +90,22 @@ pub fn init_logging() {
     }
 }
 
+pub fn install_panic_logger() {
+    let default_hook = panic::take_hook();
+    panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current();
+        let name = thread.name().unwrap_or("<unnamed>");
+        let message = info.payload_as_str().unwrap_or("Box<dyn Any>");
+        match info.location() {
+            Some(at) => LOGGER.error(format_args!("thread '{name}' panicked at {}:{}: {message}", at.file(), at.line())),
+            None => LOGGER.error(format_args!("thread '{name}' panicked: {message}")),
+        }
+        if std::env::var_os("RUST_BACKTRACE").is_some() {
+            default_hook(info);
+        }
+    }));
+}
+
 #[doc(hidden)]
 #[inline(always)]
 pub fn debug_enabled() -> bool {
@@ -97,13 +116,23 @@ impl LogWriter {
     fn new() -> Self {
         let no_color = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
         let colored = io::stderr().is_terminal() && !no_color;
-        let pick = |color: &'static str, plain: &'static str| if colored { color } else { plain };
+        // journald reads a "<N>" priority prefix and strips it: `journalctl -p warning` works
+        let journal = !colored && stderr_is_journal();
+        let pick = |color: &'static str, journal_plain: &'static str, plain: &'static str| {
+            if colored {
+                color
+            } else if journal {
+                journal_plain
+            } else {
+                plain
+            }
+        };
         Self {
             colors: if colored { ANSI } else { PLAIN },
-            info_prefix: pick(concat!(bold!(), green!(), "info:", reset!()), "info:"),
-            warn_prefix: pick(concat!(bold!(), yellow!(), "warn:", reset!()), "warn:"),
-            error_prefix: pick(concat!(bold!(), red!(), "error:", reset!()), "error:"),
-            debug_prefix: pick(concat!(bold!(), cyan!(), "debug:", reset!()), "debug:"),
+            info_prefix: pick(concat!(bold!(), green!(), "info:", reset!()), "<6>info:", "info:"),
+            warn_prefix: pick(concat!(bold!(), yellow!(), "warn:", reset!()), "<4>warn:", "warn:"),
+            error_prefix: pick(concat!(bold!(), red!(), "error:", reset!()), "<3>error:", "error:"),
+            debug_prefix: pick(concat!(bold!(), cyan!(), "debug:", reset!()), "<7>debug:", "debug:"),
         }
     }
 
@@ -129,6 +158,17 @@ impl LogWriter {
         let line = format!("{prefix} {args}\n");
         let _ = io::stderr().write_all(line.as_bytes());
     }
+}
+
+// systemd sets JOURNAL_STREAM to "dev:ino" of the stream it connected stderr to
+fn stderr_is_journal() -> bool {
+    let Some(stream) = env::var_os("JOURNAL_STREAM") else {
+        return false;
+    };
+    let Ok(meta) = io::stderr().as_fd().try_clone_to_owned().map(File::from).and_then(|f| f.metadata()) else {
+        return false;
+    };
+    stream.to_str() == Some(&format!("{}:{}", meta.dev(), meta.ino()))
 }
 
 #[macro_export]

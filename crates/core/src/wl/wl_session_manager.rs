@@ -96,7 +96,10 @@ impl WlSessionManager {
                 registry,
             })
         } else {
-            Err(std::io::Error::other("this compositor does not support ext_data_control_manager_v1"))
+            Err(Error::new(
+                ErrorKind::Unsupported,
+                "this compositor does not support ext_data_control_manager_v1",
+            ))
         }
     }
 

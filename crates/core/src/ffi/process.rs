@@ -1,6 +1,6 @@
 use std::{env, fs, io, os::fd::AsRawFd};
 
-use crate::ffi::definitions::{SIG_ERR, SIG_IGN, SIGHUP, dup2, fork, setsid, signal};
+use crate::ffi::definitions::{RLIMIT_NOFILE, SIG_ERR, SIG_IGN, SIGHUP, dup2, fork, getrlimit, rlimit, setrlimit, setsid, signal};
 
 pub enum Forked {
     Parent,
@@ -60,4 +60,23 @@ pub fn detach() -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Raises the soft limit on open files to the hard one. systemd and compositors start their
+/// children with a soft 1024, which a busy daemon can reach. Returns (before, after).
+pub fn raise_nofile_limit() -> io::Result<(u64, u64)> {
+    let mut limit = rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: getrlimit only writes the struct we own.
+    if unsafe { getrlimit(RLIMIT_NOFILE, &mut limit) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let before = limit.rlim_cur;
+    if limit.rlim_cur < limit.rlim_max {
+        limit.rlim_cur = limit.rlim_max;
+        // SAFETY: setrlimit only reads the struct we own.
+        if unsafe { setrlimit(RLIMIT_NOFILE, &limit) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok((before, limit.rlim_cur))
 }

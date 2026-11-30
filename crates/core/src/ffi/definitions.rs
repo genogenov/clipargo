@@ -39,6 +39,20 @@ unsafe extern "C" {
 
     /// Retrieves the time of a specified clock. Link to doc: https://man7.org/linux/man-pages/man2/clock_gettime.2.html
     pub fn clock_gettime(clockid: i32, tp: *mut timespec) -> i32;
+
+    /// Writes up to count bytes to a file descriptor; async-signal-safe. Link to doc: https://man7.org/linux/man-pages/man2/write.2.html
+    pub fn write(fd: i32, buf: *const u8, count: usize) -> isize;
+
+    /// The calling thread's errno. Link to doc: https://man7.org/linux/man-pages/man3/errno.3.html
+    pub fn __errno_location() -> *mut i32;
+
+    /// Gets a resource limit. 32-bit glibc's plain getrlimit has 32-bit fields. Link to doc: https://man7.org/linux/man-pages/man2/getrlimit.2.html
+    #[cfg_attr(target_env = "gnu", link_name = "getrlimit64")]
+    pub fn getrlimit(resource: i32, rlim: *mut rlimit) -> i32;
+
+    /// Sets a resource limit. Link to doc: https://man7.org/linux/man-pages/man2/setrlimit.2.html
+    #[cfg_attr(target_env = "gnu", link_name = "setrlimit64")]
+    pub fn setrlimit(resource: i32, rlim: *const rlimit) -> i32;
 }
 
 pub const F_GETPIPE_SZ: i32 = 1032;
@@ -63,7 +77,10 @@ pub const MSG_NOSIGNAL: i32 = 0x4000;
 
 pub const CMSG_FD_OFFSET: usize = cmsg_align(std::mem::size_of::<cmsghdr>());
 
-pub const SIGHUP: i32 = 1; // same on every Linux arch
+// same on every Linux arch
+pub const SIGHUP: i32 = 1;
+pub const SIGINT: i32 = 2;
+pub const SIGTERM: i32 = 15;
 
 pub const SIG_IGN: usize = 1;
 
@@ -143,6 +160,22 @@ pub const SOL_SOCKET: i32 = 0xffff;
 
 pub const PRIO_PROCESS: i32 = 0;
 
+#[cfg(any(target_arch = "mips", target_arch = "mips32r6", target_arch = "mips64", target_arch = "mips64r6"))]
+pub const RLIMIT_NOFILE: i32 = 5;
+
+#[cfg(any(target_arch = "sparc", target_arch = "sparc64"))]
+pub const RLIMIT_NOFILE: i32 = 6;
+
+#[cfg(not(any(
+    target_arch = "mips",
+    target_arch = "mips32r6",
+    target_arch = "mips64",
+    target_arch = "mips64r6",
+    target_arch = "sparc",
+    target_arch = "sparc64"
+)))]
+pub const RLIMIT_NOFILE: i32 = 7;
+
 pub const CLOCK_MONOTONIC: i32 = 1;
 pub const CLOCK_THREAD_CPUTIME_ID: i32 = 3;
 
@@ -186,6 +219,13 @@ pub struct pollfd {
     pub fd: i32,
     pub events: i16,
     pub revents: i16,
+}
+
+// rlim64_t on glibc (getrlimit64), rlim_t on musl: 64-bit on every arch
+#[repr(C)]
+pub struct rlimit {
+    pub rlim_cur: u64,
+    pub rlim_max: u64,
 }
 
 #[repr(C)]
