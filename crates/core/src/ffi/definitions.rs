@@ -41,7 +41,7 @@ unsafe extern "C" {
     pub fn clock_gettime(clockid: i32, tp: *mut timespec) -> i32;
 
     /// Writes up to count bytes to a file descriptor; async-signal-safe. Link to doc: https://man7.org/linux/man-pages/man2/write.2.html
-    pub fn write(fd: i32, buf: *const u8, count: usize) -> isize;
+    pub fn write(fd: i32, buf: *const std::ffi::c_void, count: usize) -> isize;
 
     /// The calling thread's errno. Link to doc: https://man7.org/linux/man-pages/man3/errno.3.html
     pub fn __errno_location() -> *mut i32;

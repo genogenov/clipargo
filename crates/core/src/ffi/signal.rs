@@ -32,7 +32,7 @@ pub fn install_signals(signals: &[i32]) -> io::Result<&'static EventFd> {
     };
     EXIT_SIGNAL_FD.store(exit_signal.as_fd().as_raw_fd(), Ordering::Release);
     for &signum in signals {
-        // SAFETY: on_signal does only async-signal-safe work; signal() keeps it installed with SA_RESTART on glibc and musl.
+        // SAFETY: on_signal does only async-signal-safe work
         if unsafe { signal(signum, on_signal as extern "C" fn(i32) as usize) } == SIG_ERR {
             return Err(io::Error::last_os_error());
         }
@@ -74,12 +74,11 @@ extern "C" fn on_signal(signum: i32) {
         let _ = EXIT_REASON.compare_exchange(0, signum, Ordering::AcqRel, Ordering::Acquire);
     }
     let one = 1u64.to_ne_bytes();
-    // SAFETY: async-signal-safe only (signal-safety(7)): lock-free atomics and write(2) on an fd that is
-    // never closed; errno is restored, so the code the signal interrupted still sees its own.
+    // SAFETY: async-signal-safe only
     unsafe {
         let errno = __errno_location();
         let saved = *errno;
-        write(EXIT_SIGNAL_FD.load(Ordering::Acquire), one.as_ptr(), one.len());
+        write(EXIT_SIGNAL_FD.load(Ordering::Acquire), one.as_ptr().cast(), one.len());
         *errno = saved;
     }
 }
