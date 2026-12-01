@@ -42,7 +42,6 @@ pub struct ItemList {
     filtered: FilterListModel,
     item_page_slice: SliceListModel,
     pages: Pages,
-    footer_row: gtk4::Box,
     footer_actions: gtk4::Box,
     stagger: Rc<RowStagger>,
     sort_key_map: RefCell<HashMap<u64, SortKey>>,
@@ -164,7 +163,6 @@ impl ItemList {
             filtered,
             item_page_slice,
             pages,
-            footer_row,
             footer_actions,
             match_mode,
             stagger,
@@ -400,10 +398,6 @@ impl ItemList {
         if self.filtered.n_items() > 0 {
             self.list_view.scroll_to(0, ListScrollFlags::SELECT, None);
         }
-    }
-
-    pub fn add_footer_start(&self, widget: &impl IsA<gtk4::Widget>) {
-        self.footer_row.prepend(widget);
     }
 
     pub fn add_footer_action(&self, button: &impl IsA<gtk4::Widget>) {

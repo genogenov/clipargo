@@ -80,6 +80,10 @@ impl MainWindow {
         let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         header.add_css_class(classes::HEADER);
         header.append(&search_field.root);
+        // in the header, which every state shows: the list area is hidden while not connected
+        if let Some((dot, _)) = &status {
+            header.append(dot);
+        }
 
         let card = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
         card.add_css_class(classes::CARD);
@@ -107,9 +111,6 @@ impl MainWindow {
         let auto_paste_tip = tooltip::set(&auto_paste_button, auto_paste_text(config.auto_paste));
         item_list.add_footer_action(&auto_paste_button);
         item_list.add_footer_action(&clear_button);
-        if let Some((dot, _)) = &status {
-            item_list.add_footer_start(dot);
-        }
         let offline_label = gtk4::Label::builder()
             .label(CONNECTING)
             .css_classes([classes::MESSAGE])
@@ -439,7 +440,7 @@ fn config_warning(error: &str) -> gtk4::Box {
         .css_classes([classes::CONFIG_WARNING])
         .build();
     banner.append(&icons::image(icons::WARNING));
-    banner.append(&gtk4::Label::new(Some("Invalid config, using the defaults")));
+    banner.append(&gtk4::Label::new(Some("Invalid config file, using the defaults (hover for details)")));
     tooltip::set(&banner, error);
     banner
 }
@@ -455,5 +456,5 @@ fn build_status_elements() -> (gtk4::Box, gtk4::Label) {
 }
 
 fn auto_paste_text(on: bool) -> &'static str {
-    if on { "Paste after a pick: on" } else { "Paste after a pick: off" }
+    if on { "Auto-paste: on" } else { "Auto-paste: off" }
 }
