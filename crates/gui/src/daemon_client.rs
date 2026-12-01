@@ -22,9 +22,9 @@ use clipleaf_ipc::{
 use crate::{
     history_item::HistoryItem,
     pubsub::{self, Pub, Sub},
+    ui::pages::PAGE_LEN,
 };
 
-const PAGE_LEN: u32 = 100;
 // connecting is quick or the daemon isn't there
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
 // only catches a stuck daemon - a short one under load would start the paging over

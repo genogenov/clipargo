@@ -39,7 +39,7 @@ Inspired by [wl-clipboard](https://github.com/bugaevc/wl-clipboard).
   - [x] Control interface: list, restore, pin, delete, clear and live updates for the UIs and scripts
   - [ ] Search over the full content of every entry
   - [x] Paste into the focused app, with the right keys in every app (Electron and terminals included)
-  - [ ] Config file and systemd user service
+  - [x] Config file, reload on SIGHUP, systemd user service, clean shutdown on every signal
 - [ ] GUI `clipleaf-default-gui`
   - [x] Pop-up that stays running hidden and appears instantly, drawn once at startup so the first open is as fast as the rest
   - [x] Toggle command `clipleaf-default-gui-ctl` for a keybinding, which starts the GUI when it isn't running
@@ -114,7 +114,49 @@ Without `--type`, `paste` picks the best text type (`text/plain;charset=utf-8` f
 
 ### `clipleafd` (history daemon)
 
-Run it once per session, for example from your compositor's autostart (`exec-once = clipleafd` in Hyprland, `exec clipleafd` in sway). It records every copy, keeps the last 100 entries (pinned ones don't count) in `$XDG_STATE_HOME/clipleaf`, and puts the latest entry back on the clipboard when the app you copied from exits or clears it, and at startup if the clipboard is empty. Only one instance runs per session. A config file and a systemd unit are in progress.
+Run it once per session. It records every copy, keeps the last 100 entries (pinned ones don't count) in `$XDG_STATE_HOME/clipleaf`, and puts the latest entry back on the clipboard when the app you copied from exits or clears it, and at startup if the clipboard is empty. Only one instance runs per session.
+
+Start it with the session, either from systemd or from your compositor:
+
+| | |
+| --- | --- |
+| systemd | copy [dist/systemd/clipleafd.service](dist/systemd/clipleafd.service) to `~/.config/systemd/user/` (set `ExecStart` to where `clipleafd` is), then `systemctl --user enable --now clipleafd`. It needs a compositor that starts `graphical-session.target` (Hyprland, niri with `niri-session`, KDE Plasma, sway with sway-systemd or uwsm) |
+| Hyprland | `hl.on("hyprland.start", function() hl.exec_cmd("clipleafd") end)` in `hyprland.lua`, or `exec-once = clipleafd` in `hyprland.conf` |
+| sway | `exec clipleafd` (not `exec_always`: a second instance only exits on the lock) |
+| niri | `spawn-at-startup "clipleafd"` |
+
+#### Config
+
+Every setting is optional. The first file found is used: `clipleafd --config <path>`, then `$XDG_CONFIG_HOME/clipleaf/config.toml`, `~/.config/clipleaf/config.toml`, and `/etc/xdg/clipleaf/config.toml` (or the other `$XDG_CONFIG_DIRS`). A typo or a bad value stops `clipleafd` from starting, with an error that names the setting: a fallback history limit would delete entries for good on the next copy. After an edit, `systemctl --user reload clipleafd` (or `pkill -HUP clipleafd`) checks the file and restarts into it, about a second and a half after the last signal; a broken file is logged and the running config kept.
+
+```toml
+[history]
+limit = 100              # unpinned entries kept; pinned ones never count
+restore_on_clear = true  # put the latest entry back when the clipboard empties
+restore_on_start = true
+primary = false          # record and restore the primary selection too
+
+[recording]
+idle_timeout_ms = 5000   # a source that sends nothing for this long loses its entry
+
+[storage]
+inline_max_bytes = 5120  # per type, up to 8192; larger types go to files (new entries)
+
+[thumbnails]
+quality = 70             # JPEG quality of new thumbnails, 1-100
+
+[paste]
+# terminals = ["kitty", "foot", ...]   # replaces the built-in list
+extra_terminals = []     # added to it
+unknown_app = "ctrl+v"   # when the compositor doesn't say which app has the focus: "ctrl+shift+v", "none"
+v_keycode = 47           # the evdev code of the key in V's place (Dvorak, bépo, Colemak...)
+num_lock_mask = "auto"   # or "Mod1".."Mod5" when the keymap puts NumLock elsewhere
+
+[ipc]
+max_connections = 32
+```
+
+Exit codes: 0 after a signal (SIGTERM, SIGINT), 1 on an error, 64 bad arguments, 69 the compositor has no `ext-data-control` or another `clipleafd` runs, 70 an internal thread ended, 78 a bad config. On a stop the history is written and synced before the exit.
 
 ### `clipleaf-default-gui` (in progress)
 
@@ -124,7 +166,22 @@ A pop-up that stays running hidden and appears instantly on a keybinding. Bind t
 bind = SUPER, V, exec, clipleaf-default-gui-ctl toggle   # Hyprland
 ```
 
-`clipleaf-default-gui-ctl [show|hide|toggle]` (no argument = toggle). Esc or a click outside the pop-up closes it. Pick an entry with a click, or with the arrow keys and Enter: it goes back on the clipboard, the pop-up closes, and the daemon pastes it into the app that had focus. Styles can be overridden in `$XDG_CONFIG_HOME/clipleaf-default-gui/style.css` (or `~/.config/clipleaf-default-gui/style.css`): see [crates/gui/STYLING.md](crates/gui/STYLING.md) for the class names, states and colour variables.
+`clipleaf-default-gui-ctl [show|hide|toggle|quit]` (no argument = toggle). Esc or a click outside the pop-up closes it. Pick an entry with a click, or with the arrow keys and Enter: it goes back on the clipboard, the pop-up closes, and the daemon pastes it into the app that had focus. The paste button at the bottom turns auto-paste on and off, and remembers it.
+
+Settings go in `config.toml` next to `style.css` (same lookup as the daemon's, under `clipleaf-default-gui/`). A typo or a bad value doesn't stop the GUI: it runs on the defaults and the pop-up shows a warning, with the line and the reason on hover. They apply at the next start (`clipleaf-default-gui-ctl quit`), except `auto_paste`:
+
+```toml
+auto_paste = true        # also the button in the pop-up
+renderer = "gl"          # "cairo", "vulkan", or "auto" for GTK's pick; GSK_RENDERER wins
+search_mode = "literal"  # or "all_words": every word anywhere, in any order
+
+[rows]
+text_lines = 7
+text_chars = 700
+thumb_height = 200
+```
+
+Styles can be overridden in `$XDG_CONFIG_HOME/clipleaf-default-gui/style.css` (or `~/.config/clipleaf-default-gui/style.css`): see [crates/gui/STYLING.md](crates/gui/STYLING.md) for the class names, states and colour variables.
 
 ### Auto-paste
 
@@ -133,8 +190,8 @@ After a pick, `clipleafd` types the paste shortcut into the focused app on a vir
 Known limits:
 - It needs `zwp_virtual_keyboard_manager_v1` (Hyprland, sway, niri, labwc, river, Wayfire, COSMIC and others). KDE Plasma doesn't have it: there a pick only puts the entry on the clipboard.
 - The app is found through `zwlr_foreign_toplevel_manager_v1`. Without it (COSMIC), every app gets Ctrl+V, which terminals don't treat as paste.
-- Terminals are recognized by a configurable terminal list of app ids, with a default (kitty, ghostty, foot, Alacritty, WezTerm, Konsole, GNOME Console and others); a terminal not on it gets Ctrl+V.
-- The key sent is the one where V is on a QWERTY keyboard. In layouts that move V (Dvorak, bépo, Neo, Colemak-DH, Workman) that types another letter, until a setting for it arrives.
+- Terminals are recognized by their app id (kitty, ghostty, foot, Alacritty, WezTerm, Konsole, GNOME Console and others); add yours with `paste.extra_terminals`, otherwise it gets Ctrl+V.
+- The key sent is the one where V is on a QWERTY keyboard. In layouts that move V (Dvorak, bépo, Neo, Colemak-DH, Workman) set `paste.v_keycode` to the key that types V.
 - ghostty ignores Ctrl+Shift+V while a non-Latin layout (e.g. Cyrillic and others) is active, the same as when you press it yourself.
 - A compositor binding on Ctrl+V or Ctrl+Shift+V, or Hyprland's `enforce_permissions`, stops the keys before they reach the app.
 - With GTK older than 4.18 the GUI can't tell your active layout, so the paste uses the first one.

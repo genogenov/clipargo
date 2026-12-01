@@ -10,6 +10,8 @@ pub const PIN: &[&str] = &[
     "bookmark-new",
 ];
 pub const TRASH: &[&str] = &["user-trash-symbolic", "user-trash"];
+pub const PASTE: &[&str] = &["edit-paste-symbolic", "edit-paste"];
+pub const WARNING: &[&str] = &["dialog-warning-symbolic", "dialog-warning"];
 // the freedesktop spec has no "clear all" icon - the trash is the fallback every full theme has
 pub const CLEAR_ALL: &[&str] = &[
     "edit-clear-history-symbolic",

@@ -26,6 +26,7 @@ pub enum GuiCommand {
     Show,
     Hide,
     Toggle,
+    Quit,
 }
 
 impl GuiCommand {
@@ -34,6 +35,7 @@ impl GuiCommand {
             GuiCommand::Show => "show\n".as_bytes(),
             GuiCommand::Hide => "hide\n".as_bytes(),
             GuiCommand::Toggle => "toggle\n".as_bytes(),
+            GuiCommand::Quit => "quit\n".as_bytes(),
         }
     }
 
@@ -42,6 +44,7 @@ impl GuiCommand {
             b"show\n" => Some(GuiCommand::Show),
             b"hide\n" => Some(GuiCommand::Hide),
             b"toggle\n" => Some(GuiCommand::Toggle),
+            b"quit\n" => Some(GuiCommand::Quit),
             _ => None,
         }
     }

@@ -2,20 +2,18 @@
 
 - History daemon `clipleafd`
   - Case-insensitive search over the full content of every entry, file names included
-  - Config file for every setting that is hardcoded today (restore behavior, primary selection, history size, image types, limits and more)
-  - Clean shutdown on SIGTERM, a systemd user service, setup docs for Hyprland, sway and others
+  - More settings: a per-entry size limit, image type preferences, extra fetched types, BLAKE3 hashing, preview length
+  - Live reload of `config.toml` without the restart
   - Password manager copies: keep them in memory only, with an expiry, masked in the UIs
   - Larger histories (tens of thousands of entries) need a leaner in-memory index
   - Thumbnails made in a separate helper process with kernel memory and time limits, so a bad image can't take the daemon down
   - WebP thumbnails
   - Tests and benchmarks: copy-to-recorded time, pastes served by the daemon, memory
 - GUI `clipleaf-default-gui`
-  - Config file for every setting that is hardcoded today, with a checkbox in the pop-up that turns auto-paste on or off and remembers the choice
   - Daemon status (entry count, history limit) in the pop-up
   - Live reload of `style.css` (re-measure the pages row height, taken at realize)
   - Large preview of the original image
   - Switch between an entry's types (for example the text and the image of a browser copy, or the paths and the file list) and restore only the one shown
-  - `clipleaf-default-gui-ctl quit`
 - TUI
   - Runs in any terminal, started from a keybinding; the user's window rules decide whether it floats
   - Search, pin, delete and restore entries, then paste into the focused app (Ctrl+Shift+V in terminals)
@@ -24,6 +22,7 @@
   - A few styling options in TOML
 - `clipleafctl`
   - Control the daemon from scripts: status, list, search, print, restore, pin, delete and clear entries
+  - `clipleafctl start [--include-gui]`: start the daemon if it isn't running and warm up the GUI, one line for an autostart
   - Output for dmenu-style pickers like fuzzel, rofi and wofi
 - `copy`
   - `--file`: copy files the way a file manager does, so they paste into Nautilus, Dolphin or an upload dialog
@@ -37,6 +36,7 @@
 - GUI: setting to open the pop-up centered or at the mouse pointer, and closing it with a click on any monitor
 - Older compositors: fallback to `zwlr_data_control_manager_v1` (river, Wayfire, sway before 1.11)
 - Search: full case folding, so "strasse" finds "Straße" and "file" finds "ﬁle" (ligatures from PDFs)
+- Daemon: live reload of `config.toml` on SIGHUP (`systemctl --user reload clipleafd`)
 - Clipboard syncing across devices
 - `clipleafctl --json` output for scripts
 - `paste -t text`: the best text type

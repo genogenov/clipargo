@@ -3,9 +3,11 @@
 pub const WINDOW: &str = "clipleaf-window";
 pub const CARD: &str = "clipleaf-card";
 pub const HEADER: &str = "clipleaf-header";
+pub const CONFIG_WARNING: &str = "clipleaf-config-warning";
 pub const SEARCH: &str = "clipleaf-search";
 pub const SEARCH_FIELD: &str = "clipleaf-search-field";
 pub const CLEAR_BUTTON: &str = "clipleaf-clear-button";
+pub const AUTO_PASTE_BUTTON: &str = "clipleaf-auto-paste-button";
 pub const TOOLTIP: &str = "clipleaf-tooltip";
 pub const MESSAGE: &str = "clipleaf-message";
 

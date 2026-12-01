@@ -9,6 +9,7 @@
     --clipleaf-accent-color: #33ccff;
     --clipleaf-selected-bg-color: alpha(var(--clipleaf-accent-color), 0.18);
     --clipleaf-destructive-color: #f2777a;
+    --clipleaf-warning-color: #e5c07b;
     --clipleaf-shadow-color: alpha(black, 0.45);
     --clipleaf-dimming-color: alpha(black, 0.5);
 }

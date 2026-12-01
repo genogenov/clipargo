@@ -10,6 +10,7 @@
     --clipleaf-accent-color: #0080ad;
     --clipleaf-selected-bg-color: alpha(#0670b8, 0.14);
     --clipleaf-destructive-color: #c62828;
+    --clipleaf-warning-color: #9a6700;
     --clipleaf-shadow-color: alpha(black, 0.18);
     --clipleaf-dimming-color: alpha(black, 0.3);
 }
@@ -51,6 +52,15 @@ tooltip {
 
 .clipleaf-header {
     padding: 4px 6px;
+}
+
+/* Shown while the config file is invalid and the defaults are used; the reason is on hover. */
+.clipleaf-config-warning {
+    color: var(--clipleaf-warning-color);
+    background: alpha(var(--clipleaf-warning-color), 0.12);
+    border-radius: 6px;
+    padding: 4px 8px;
+    margin: 0 6px;
 }
 
 /* ---- Search ---- */
@@ -100,6 +110,18 @@ tooltip {
     min-width: 22px;
     padding: 0;
     color: var(--clipleaf-dim-fg-color);
+}
+
+.clipleaf-auto-paste-button {
+    min-height: 22px;
+    min-width: 22px;
+    padding: 0;
+    color: var(--clipleaf-dim-fg-color);
+}
+
+.clipleaf-auto-paste-button:checked {
+    background: none;
+    color: var(--clipleaf-accent-color);
 }
 
 .clipleaf-clear-button:hover {

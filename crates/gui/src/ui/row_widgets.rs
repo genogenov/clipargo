@@ -16,12 +16,12 @@ use gtk4::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::ui::{classes, icons, tooltip};
+use crate::{
+    config::RowLimits,
+    ui::{classes, icons, tooltip},
+};
 
-const MAX_TEXT_LINES: i32 = 7;
-const MAX_THUMB_HEIGHT: u32 = 200;
 const THUMB_PLACEHOLDER: i32 = 64;
-const MAX_TEXT_CHARS: usize = 700;
 
 pub struct RowWidgets {
     pub root: gtk4::Box,
@@ -33,10 +33,11 @@ pub struct RowWidgets {
     pin: gtk4::Button,
     delete: gtk4::Button,
     kind: Cell<Option<&'static str>>,
+    limits: RowLimits,
 }
 
 impl RowWidgets {
-    pub fn new() -> Self {
+    pub fn new(limits: RowLimits) -> Self {
         let thumb = gtk4::Picture::builder()
             .can_shrink(true)
             .css_classes([classes::ITEM_THUMBNAIL])
@@ -51,7 +52,7 @@ impl RowWidgets {
             .css_classes([classes::ITEM_TEXT])
             .wrap(true)
             .wrap_mode(gtk4::pango::WrapMode::WordChar)
-            .lines(MAX_TEXT_LINES)
+            .lines(limits.text_lines.get() as i32)
             .ellipsize(gtk4::pango::EllipsizeMode::End)
             .xalign(0.0)
             .hexpand(true)
@@ -94,6 +95,7 @@ impl RowWidgets {
             pin,
             delete,
             kind: Cell::new(None),
+            limits,
         }
     }
 
@@ -139,7 +141,7 @@ impl RowWidgets {
                 } else {
                     match Texture::from_bytes(&glib::Bytes::from(&t.data.as_deref().unwrap_or(&[]))) {
                         Ok(texture) => {
-                            let h = t.height.map_or(-1, |h| h.min(MAX_THUMB_HEIGHT) as i32);
+                            let h = t.height.map_or(-1, |h| h.min(self.limits.thumb_height.get()) as i32);
                             self.thumb.set_size_request(-1, h);
                             self.thumb.set_css_classes(&[classes::ITEM_THUMBNAIL]);
                             self.thumb.set_paintable(Some(&texture));
@@ -250,30 +252,30 @@ impl RowWidgets {
     fn display_text(&self, bytes: &[u8]) -> String {
         let text = decode_utf8(bytes);
         let trimmed = text.trim_start_matches(['\n', '\r']);
-        limit_max_chars_and_lines(trimmed)
+        limit_max_chars_and_lines(trimmed, self.limits)
     }
 
     fn display_text_files(&self, bytes: &[u8]) -> String {
         let mut names = Vec::new();
         // +1 so the cut below sees there is more and adds the ellipsis.
-        for (i, name) in file_list_lines(bytes).take(MAX_TEXT_LINES as usize + 1).enumerate() {
+        for (i, name) in file_list_lines(bytes).take(self.limits.text_lines.get() as usize + 1).enumerate() {
             if i > 0 {
                 names.push(b'\n');
             }
             names.extend_from_slice(&name);
         }
-        limit_max_chars_and_lines(&decode_utf8(&names))
+        limit_max_chars_and_lines(&decode_utf8(&names), self.limits)
     }
 }
 
-fn limit_max_chars_and_lines(s: &str) -> String {
+fn limit_max_chars_and_lines(s: &str, limits: RowLimits) -> String {
     let s = s.trim_end_matches(['\n', '\r', '\u{2029}']);
     let mut result = String::new();
     let mut lines = 1;
     let mut graphemes = s.graphemes(true);
-    for g in graphemes.by_ref().take(MAX_TEXT_CHARS) {
+    for g in graphemes.by_ref().take(limits.text_chars.get() as usize) {
         if matches!(g, "\r\n" | "\r" | "\n" | "\u{2029}") {
-            if lines == MAX_TEXT_LINES as usize {
+            if lines == limits.text_lines.get() as usize {
                 result.push('…');
                 return result;
             }
@@ -352,6 +354,13 @@ fn row_action_button(icon: &[&str], action: &str, class: &str) -> gtk4::Button {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const MAX_TEXT_LINES: i32 = 7;
+    const MAX_TEXT_CHARS: usize = 700;
+
+    fn limit_max_chars_and_lines(s: &str) -> String {
+        super::limit_max_chars_and_lines(s, RowLimits::default())
+    }
 
     #[test]
     fn line_breaks_are_kept_as_they_are_and_trailing_ones_dropped() {

@@ -1,4 +1,7 @@
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use clipleaf_default_gui::GuiCommand;
 use clipleaf_ipc::protocol::v1::models::Paste;
@@ -7,22 +10,23 @@ use gtk4::{
         self,
         prelude::{DeviceExt, DisplayExt, SeatExt, SurfaceExt},
     },
-    gio::{self, prelude::ApplicationExtManual},
+    gio::{
+        self,
+        prelude::{ApplicationExt, ApplicationExtManual},
+    },
     glib::{self, object::ObjectExt},
-    prelude::{BoxExt, ButtonExt, EventControllerExt, GestureSingleExt, GtkWindowExt, NativeExt, WidgetExt},
+    prelude::{BoxExt, ButtonExt, EventControllerExt, GestureSingleExt, GtkWindowExt, NativeExt, ToggleButtonExt, WidgetExt},
 };
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
 use crate::{
+    config::{Config, Setting},
     daemon_client::ClientCommand,
     history_item::HistoryItem,
     pubsub::Pub,
     state::CONNECTING,
     ui::{classes, clear_dialog::ClearDialog, icons, item_list::ItemList, search_field::SearchField, tooltip},
 };
-
-// TODO: replace with the auto paste setting and its checkbox
-const AUTO_PASTE: bool = true;
 
 enum HistoryKey {
     Pin,
@@ -43,13 +47,14 @@ pub struct MainWindow {
     search_field: SearchField,
     clear_dialog: ClearDialog,
     offline_label: gtk4::Label,
+    config: RefCell<Config>,
     restore_pending: Cell<bool>,
     // the key code of a held history key - it acts once
     history_key_held: Cell<Option<u32>>,
 }
 
 impl MainWindow {
-    pub fn new(app: &gtk4::Application, client_sender: Pub<ClientCommand>) -> Rc<Self> {
+    pub fn new(app: &gtk4::Application, client_sender: Pub<ClientCommand>, config: Config) -> Rc<Self> {
         let win = gtk4::ApplicationWindow::new(app);
         win.init_layer_shell(); // before anything realizes it
         win.set_layer(Layer::Overlay);
@@ -88,8 +93,19 @@ impl MainWindow {
         win.set_child(Some(&popup));
 
         card.append(&header);
+        if let Some(error) = &config.load_error {
+            card.append(&config_warning(error));
+        }
 
-        let item_list = ItemList::new();
+        let item_list = ItemList::new(config.search_mode, config.rows);
+        let auto_paste_button = gtk4::ToggleButton::builder()
+            .child(&icons::image(icons::PASTE))
+            .active(config.auto_paste)
+            .can_focus(false)
+            .css_classes([classes::AUTO_PASTE_BUTTON, classes::FLAT, classes::IMAGE_BUTTON])
+            .build();
+        let auto_paste_tip = tooltip::set(&auto_paste_button, auto_paste_text(config.auto_paste));
+        item_list.add_footer_action(&auto_paste_button);
         item_list.add_footer_action(&clear_button);
         if let Some((dot, _)) = &status {
             item_list.add_footer_start(dot);
@@ -116,6 +132,7 @@ impl MainWindow {
             clear_dialog,
             offline_label,
             restore_pending: Cell::new(false),
+            config: RefCell::new(config),
             history_key_held: Cell::new(None),
         });
 
@@ -144,6 +161,11 @@ impl MainWindow {
         main.item_list.connect_delete(move |id| p.delete(id));
         let p = main.clone();
         clear_button.connect_clicked(move |_| p.open_clear_dialog());
+        let p = main.clone();
+        auto_paste_button.connect_toggled(move |b| {
+            auto_paste_tip.set_label(auto_paste_text(b.is_active()));
+            p.config.borrow_mut().save(Setting::AutoPaste(b.is_active()));
+        });
         let p = main.clone();
         main.clear_dialog.connect_cancel(move || p.close_clear_dialog());
         let p = main.clone();
@@ -303,7 +325,7 @@ impl MainWindow {
             return;
         }
         // Read while the pop-up still has the keyboard focus.
-        let paste = AUTO_PASTE.then(|| self.paste_request());
+        let paste = self.config.borrow().auto_paste.then(|| self.paste_request());
         self.unmap();
         if let Some(paste) = paste {
             // The compositor has unmapped the pop-up and moved the focus back once the sync returns.
@@ -390,6 +412,12 @@ impl MainWindow {
         if self.win.is_visible() { self.hide() } else { self.show() }
     }
     pub fn apply(&self, cmd: GuiCommand) {
+        if cmd == GuiCommand::Quit {
+            if let Some(app) = self.win.application() {
+                app.quit();
+            }
+            return;
+        }
         if self.warming.get() {
             self.pending_cmd.set(Some(cmd));
             return;
@@ -398,8 +426,22 @@ impl MainWindow {
             GuiCommand::Show => self.show(),
             GuiCommand::Hide => self.hide(),
             GuiCommand::Toggle => self.toggle(),
+            GuiCommand::Quit => {}
         }
     }
+}
+
+// the GUI runs on the defaults while its config file is invalid: says so, the reason on hover
+fn config_warning(error: &str) -> gtk4::Box {
+    let banner = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Horizontal)
+        .spacing(6)
+        .css_classes([classes::CONFIG_WARNING])
+        .build();
+    banner.append(&icons::image(icons::WARNING));
+    banner.append(&gtk4::Label::new(Some("Invalid config, using the defaults")));
+    tooltip::set(&banner, error);
+    banner
 }
 
 fn build_status_elements() -> (gtk4::Box, gtk4::Label) {
@@ -410,4 +452,8 @@ fn build_status_elements() -> (gtk4::Box, gtk4::Label) {
         .build();
     let tip = tooltip::set(&status, CONNECTING);
     (status, tip)
+}
+
+fn auto_paste_text(on: bool) -> &'static str {
+    if on { "Paste after a pick: on" } else { "Paste after a pick: off" }
 }

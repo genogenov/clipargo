@@ -1,4 +1,5 @@
 mod args;
+mod config;
 mod daemon_client;
 mod history_item;
 mod instance;
@@ -14,12 +15,12 @@ use std::{
     process::ExitCode,
 };
 
-const DEFAULT_GDK_RENDERER: &str = "gl";
 const DEFAULT_GSK_CACHE_TIMEOUT: &str = "3600";
-const SIGTERM: i32 = 15;
-const SIGINT: i32 = 2;
 
-use clipleaf_core::{init_logging, log_debug, log_error};
+use clipleaf_core::{
+    ffi::process_signal::{SIGINT, SIGTERM},
+    init_logging, install_panic_logger, log_debug, log_error,
+};
 use clipleaf_default_gui::GuiCommand;
 use gtk4::{
     Application, gdk,
@@ -41,6 +42,7 @@ const EXIT_USAGE_ERROR: u8 = 2;
 
 pub fn main() -> ExitCode {
     init_logging();
+    install_panic_logger();
     let args = match args::parse_args(env::args_os()) {
         Ok(ArgCommand::Help(usage)) => {
             let _ = io::stdout().write_all(usage.as_bytes());
@@ -68,7 +70,9 @@ fn run(start: StartState) -> io::Result<gtk4::glib::ExitCode> {
         log_debug!("Another GUI instance already running.");
         return Ok(gtk4::glib::ExitCode::SUCCESS);
     };
-    let app = build_app();
+    let config = config::Config::load();
+    let app = build_app(config.renderer.gsk_name());
+    let config = Cell::new(Some(config));
     app.connect_activate(|_| {});
 
     let (gui_cmd_sender, gui_cmd_sub) = pubsub::channel(32)?;
@@ -92,7 +96,7 @@ fn run(start: StartState) -> io::Result<gtk4::glib::ExitCode> {
             Some(display) => style::load(&display),
             None => log_error!("No default display, CSS not loaded"),
         }
-        let main = MainWindow::new(app, client_sender.clone());
+        let main = MainWindow::new(app, client_sender.clone(), config.take().unwrap_or_default());
         let mut state = AppState {
             con_id: 0,
             conn: ConnState::Connecting,
@@ -117,12 +121,14 @@ fn run(start: StartState) -> io::Result<gtk4::glib::ExitCode> {
     Ok(app.run_with_args::<&str>(&[]))
 }
 
-fn build_app() -> Application {
+fn build_app(renderer: Option<&str>) -> Application {
     // if env::var_os("GTK_DEBUG").is_none() {
     //     unsafe { env::set_var("GTK_DEBUG", "interactive") };
     // }
-    if env::var_os("GSK_RENDERER").is_none() {
-        unsafe { env::set_var("GSK_RENDERER", DEFAULT_GDK_RENDERER) };
+    if env::var_os("GSK_RENDERER").is_none()
+        && let Some(renderer) = renderer
+    {
+        unsafe { env::set_var("GSK_RENDERER", renderer) };
     }
 
     if env::var_os("GSK_CACHE_TIMEOUT").is_none() {

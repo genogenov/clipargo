@@ -23,6 +23,7 @@ The built-in style takes all its colours from these variables:
 | `--clipleaf-accent-color` | `#0080ad` | pins, the selected item's outline, the active search border and cursor |
 | `--clipleaf-selected-bg-color` | `alpha(#0670b8, 0.14)` | the selected item, the current page |
 | `--clipleaf-destructive-color` | `#c62828` | delete and clear |
+| `--clipleaf-warning-color` | `#9a6700` | the invalid-config banner |
 | `--clipleaf-shadow-color` | `alpha(black, 0.18)` | the card's shadow |
 | `--clipleaf-dimming-color` | `alpha(black, 0.3)` | the dimming under the dialog |
 
@@ -37,6 +38,7 @@ window.clipleaf-window                     full screen and transparent, a click 
     │   ├── box.clipleaf-header
     │   │   ╰── box.clipleaf-search
     │   │       ╰── entry.search.clipleaf-search-field   > image, text > placeholder
+    │   ├── box.clipleaf-config-warning   > image, label   only while the config file is invalid
     │   ├── box                            the list area, hidden while not connected
     │   │   ├── scrolledwindow.clipleaf-list
     │   │   │   ├── listview

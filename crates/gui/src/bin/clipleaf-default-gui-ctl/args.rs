@@ -26,6 +26,7 @@ pub fn parse_args(mut args: impl ExactSizeIterator<Item = OsString>) -> Result<A
             b"toggle" => return Ok(ArgCommand::Cmd(CtlArgs { cmd: GuiCommand::Toggle })),
             b"show" => return Ok(ArgCommand::Cmd(CtlArgs { cmd: GuiCommand::Show })),
             b"hide" => return Ok(ArgCommand::Cmd(CtlArgs { cmd: GuiCommand::Hide })),
+            b"quit" => return Ok(ArgCommand::Cmd(CtlArgs { cmd: GuiCommand::Quit })),
             _ => {
                 return Err(usage_error(&program, &format!("unknown option '{}'", arg.display())));
             }
@@ -50,6 +51,7 @@ pub(crate) fn usage(program_cmd: &OsString) -> String {
             "    {bold}toggle{reset}                      toggle GUI visibility (starts if not running)\n",
             "    {bold}show{reset}                        show GUI(starts if not running)\n",
             "    {bold}hide{reset}                        hide GUI(if running)\n",
+            "    {bold}quit{reset}                        quit GUI and wait until it has exited\n",
             "Options:\n",
             "    {bold}-h, --help{reset}                  show this help\n",
         ),

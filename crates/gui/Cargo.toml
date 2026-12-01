@@ -8,9 +8,12 @@ default-run = "clipleaf-default-gui"
 clipleaf-core = { path = "../core" }
 clipleaf-ipc = { path = "../ipc" }
 gtk4 = { version = "0.11.5", features = ["v4_12"] }
-gtk4-layer-shell = { version = "0.8.1" }
+gtk4-layer-shell = { version = "0.9.0" }
 glib-unix = { version = "0.22.8" }
 unicode-segmentation ={ version = "1.13.3"}
+serde = { version = "1.0.229", features = ["derive"] }
+toml = { version = "1.2.3", default-features = false, features = ["std", "serde", "parse"] }
+toml_edit = { version = "0.25.21", default-features = false, features = ["parse", "display"] }
 
 [dev-dependencies]
 clipleaf-test-common = { path = "../tests-common" }

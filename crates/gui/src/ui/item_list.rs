@@ -21,6 +21,7 @@ use gtk4::{
 };
 
 use crate::{
+    config::RowLimits,
     history_item::HistoryItem,
     ui::{
         classes,
@@ -30,15 +31,13 @@ use crate::{
     },
 };
 
-// TODO: replace with the match mode setting
-const MATCH_MODE: MatchMode = MatchMode::Literal;
-
 // the store's order: pinned first, then newest first
 type SortKey = (bool, u64);
 
 pub struct ItemList {
     item_list: gio::ListStore,
     query: Rc<RefCell<Query>>,
+    match_mode: MatchMode,
     filter: CustomFilter,
     filtered: FilterListModel,
     item_page_slice: SliceListModel,
@@ -57,7 +56,7 @@ pub struct ItemList {
 }
 
 impl ItemList {
-    pub fn new() -> Self {
+    pub fn new(match_mode: MatchMode, row_limits: RowLimits) -> Self {
         let item_list = gio::ListStore::new::<glib::BoxedAnyObject>();
         let query = Rc::new(RefCell::new(Query::default()));
         let q = query.clone();
@@ -102,7 +101,7 @@ impl ItemList {
         let r = rows.clone();
         factory.connect_setup(move |_, obj| {
             let Some(list_item) = obj.downcast_ref::<gtk4::ListItem>() else { return };
-            let row = Rc::new(RowWidgets::new());
+            let row = Rc::new(RowWidgets::new(row_limits));
             r.borrow_mut().push(Rc::downgrade(&row));
             list_item.set_child(Some(&row.root));
 
@@ -167,6 +166,7 @@ impl ItemList {
             pages,
             footer_row,
             footer_actions,
+            match_mode,
             stagger,
             sort_key_map: RefCell::default(),
             selection,
@@ -293,7 +293,7 @@ impl ItemList {
     }
 
     pub fn set_query(&self, text: &str) {
-        let query = Query::new(text, MATCH_MODE);
+        let query = Query::new(text, self.match_mode);
         let change = query.change_from(&self.query.borrow());
         self.query.replace(query);
         let change = match change {
@@ -406,7 +406,7 @@ impl ItemList {
         self.footer_row.prepend(widget);
     }
 
-    pub fn add_footer_action(&self, button: &gtk4::Button) {
+    pub fn add_footer_action(&self, button: &impl IsA<gtk4::Widget>) {
         self.footer_actions.append(button);
     }
 
@@ -610,7 +610,7 @@ mod tests {
     #[test]
     fn pages_are_appended_below_in_order_and_counted() {
         gtk_test(|| {
-            let list = ItemList::new();
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
             list.append_page(items(5, 3), 2);
             list.append_page(items(2, 1), 0);
             assert_eq!(stored(&list), [5, 4, 3, 2, 1]);
@@ -622,7 +622,7 @@ mod tests {
     #[test]
     fn a_new_newest_entry_is_inserted_at_the_top() {
         gtk_test(|| {
-            let list = ItemList::new();
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
             list.append_page(items(3, 1), 0);
             list.upsert(item(4, 4, "new"));
             assert_eq!(stored(&list), [4, 3, 2, 1]);
@@ -633,7 +633,7 @@ mod tests {
     #[test]
     fn an_entry_whose_seq_grew_moves_to_the_top() {
         gtk_test(|| {
-            let list = ItemList::new();
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
             list.append_page(items(3, 1), 0);
             list.upsert(item(1, 9, "entry 1"));
             assert_eq!(stored(&list), [1, 3, 2]);
@@ -644,7 +644,7 @@ mod tests {
     #[test]
     fn an_update_with_the_same_seq_replaces_the_entry_in_place() {
         gtk_test(|| {
-            let list = ItemList::new();
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
             list.append_page(items(3, 1), 0);
             list.upsert(item(2, 2, "replaced"));
             assert_eq!(stored(&list), [3, 2, 1]);
@@ -655,7 +655,7 @@ mod tests {
     #[test]
     fn removing_an_unknown_id_changes_nothing_and_a_known_one_is_removed() {
         gtk_test(|| {
-            let list = ItemList::new();
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
             list.append_page(items(3, 1), 0);
             list.remove(99);
             assert_eq!(stored(&list), [3, 2, 1]);
@@ -671,7 +671,7 @@ mod tests {
     #[test]
     fn with_250_entries_there_are_3_pages_and_a_page_past_the_end_shows_the_last_one() {
         gtk_test(|| {
-            let list = ItemList::new();
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
             list.append_page(items(250, 151), 150);
             list.append_page(items(150, 51), 50);
             list.append_page(items(50, 1), 0);
@@ -695,7 +695,7 @@ mod tests {
     #[test]
     fn when_the_last_page_empties_the_previous_page_is_shown_with_its_top_row_selected() {
         gtk_test(|| {
-            let list = ItemList::new();
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
             list.append_page(items(250, 1), 0);
             list.set_page(2);
             for id in 1..50 {
@@ -713,7 +713,7 @@ mod tests {
     #[test]
     fn reset_empties_the_list_and_goes_back_to_page_0() {
         gtk_test(|| {
-            let list = ItemList::new();
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
             list.append_page(items(250, 1), 0);
             list.set_page(2);
             list.reset();
@@ -732,7 +732,7 @@ mod tests {
     #[test]
     fn a_search_goes_back_to_page_0_and_counts_its_matches_among_the_loaded_entries() {
         gtk_test(|| {
-            let list = ItemList::new();
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
             list.append_page(items(250, 1), 0);
             list.set_page(2);
             // "entry 2", "entry 20"-"entry 29", "entry 200"-"entry 250"
@@ -748,11 +748,11 @@ mod tests {
     #[test]
     fn a_paged_history_is_labeled_with_the_shown_range_and_a_grouped_total() {
         gtk_test(|| {
-            let list = ItemList::new();
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
             list.append_page(items(250, 1), 0);
             assert_eq!(label(&list), "1-100 of 250");
 
-            let big = ItemList::new();
+            let big = ItemList::new(MatchMode::Literal, RowLimits::default());
             big.append_page(items(1300, 1201), 1134);
             assert_eq!(label(&big), "1-100 of 1,234");
         });
@@ -761,7 +761,7 @@ mod tests {
     #[test]
     fn entries_not_fetched_yet_count_as_pages_that_cannot_be_picked_yet() {
         gtk_test(|| {
-            let list = ItemList::new();
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
             list.append_page(items(250, 151), 150);
             assert_eq!(label(&list), "1-100 of 250");
             assert_eq!(page_buttons(&list), (3, 1));
@@ -783,7 +783,7 @@ mod tests {
     #[test]
     fn a_pages_pinned_entries_join_the_pinned_ones_on_top_and_the_rest_go_below_everything() {
         gtk_test(|| {
-            let list = ItemList::new();
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
             list.append_page(vec![item(6, 6, "6"), pinned(item(5, 5, "5")), item(4, 4, "4")], 3);
             assert_eq!(stored(&list), [5, 6, 4]);
             list.append_page(vec![pinned(item(3, 3, "3")), item(2, 2, "2"), item(1, 1, "1")], 0);
@@ -797,7 +797,7 @@ mod tests {
     #[test]
     fn pinning_moves_an_entry_into_the_pinned_section_and_unpinning_moves_it_back_by_its_seq() {
         gtk_test(|| {
-            let list = ItemList::new();
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
             list.append_page(items(3, 1), 0);
             list.upsert(pinned(item(1, 1, "entry 1")));
             assert_eq!(stored(&list), [1, 3, 2]);
@@ -816,7 +816,7 @@ mod tests {
     #[test]
     fn rewind_selects_the_top_entry_again_also_when_already_on_page_0() {
         gtk_test(|| {
-            let list = ItemList::new();
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
             list.append_page(items(5, 1), 0);
             list.move_selection(2);
             assert_eq!(list.selected_id(), Some(3));

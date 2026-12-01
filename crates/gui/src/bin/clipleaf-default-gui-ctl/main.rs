@@ -2,10 +2,12 @@ mod args;
 
 use std::{
     env::{self, current_exe},
+    fs::File,
     io::{self, ErrorKind, Read, Write},
     os::unix::{net::UnixStream, process::CommandExt},
     process::{Command, ExitCode, Stdio},
-    time::Duration,
+    thread,
+    time::{Duration, Instant},
 };
 
 use clipleaf_core::{init_logging, log_debug, log_error};
@@ -14,6 +16,7 @@ use clipleaf_default_gui::{EXE_NAME, GUI_CONTROL_MAX_LINE_LEN, GuiCommand, GuiCo
 use crate::args::{ArgCommand, CtlArgs};
 
 const EXIT_USAGE_ERROR: u8 = 2;
+const QUIT_WAIT: Duration = Duration::from_secs(2);
 
 pub fn main() -> ExitCode {
     init_logging();
@@ -42,11 +45,12 @@ pub fn main() -> ExitCode {
 
 fn run(args: &CtlArgs) -> io::Result<()> {
     match send(&args.cmd, Duration::from_secs(1)) {
+        Ok(_) if args.cmd == GuiCommand::Quit => wait_for_exit(),
         Ok(_) => Ok(()),
         Err(e) => match e {
             GuiControlError::NotRunning => {
-                if args.cmd == GuiCommand::Hide {
-                    log_debug!("Not running and hiding - done");
+                if matches!(args.cmd, GuiCommand::Hide | GuiCommand::Quit) {
+                    log_debug!("Not running - done");
                     return Ok(());
                 }
                 // start...
@@ -57,6 +61,23 @@ fn run(args: &CtlArgs) -> io::Result<()> {
             _ => Err(io::Error::other(format!("An error occurred :{e}"))),
         },
     }
+}
+
+// the GUI holds its instance lock until the process ends, so `quit && show` starts a new one
+fn wait_for_exit() -> io::Result<()> {
+    let socket = default_socket_path()?;
+    let lock = File::open(socket.with_file_name("lock"))?;
+    let until = Instant::now() + QUIT_WAIT;
+    while Instant::now() < until {
+        if lock.try_lock().is_ok() {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    Err(io::Error::new(
+        ErrorKind::TimedOut,
+        format!("the GUI is still running after {QUIT_WAIT:?}"),
+    ))
 }
 
 fn spawn_gui() -> io::Result<()> {
