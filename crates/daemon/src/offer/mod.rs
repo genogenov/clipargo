@@ -15,9 +15,6 @@ pub mod serve;
 /// Upper bound on the types fetched per copy; the default pick yields at most 6 (text + image + 4 file lists).
 pub const MAX_FETCHED_TYPES: usize = 10;
 
-pub const RESTORE_ON_START: bool = true;
-pub const RESTORE_ON_CLEAR: bool = true;
-pub const TRACK_PRIMARY_SELECTION: bool = false;
 pub const MAX_PENDING_SERVES: usize = 64;
 
 pub struct OwnSource {

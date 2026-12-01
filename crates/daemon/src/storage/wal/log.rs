@@ -10,7 +10,6 @@ use std::{
         Arc,
         mpsc::{self, Receiver, RecvError, RecvTimeoutError, Sender},
     },
-    thread,
     time::{Duration, Instant},
 };
 
@@ -27,6 +26,7 @@ use crate::{
             wal_file::WalFile,
         },
     },
+    thread_util::spawn_critical_thread,
 };
 
 #[derive(Debug)]
@@ -91,7 +91,7 @@ impl WriteAheadLog {
         let wal_path = base_dir.join(WAL_FILE_NAME);
         let mut reader = WalFile::open_or_create(&wal_path, MAX_RECORD_LEN * 5)?;
 
-        let (by_id, max_seq_seen) = Self::read_all_records(&mut reader);
+        let (by_id, max_seq_seen, saw_deletes) = Self::read_all_records(&mut reader);
         let wal_file = reader.finish()?;
 
         let next_min_seq = wal_file.header().seq_snapshot;
@@ -103,7 +103,7 @@ impl WriteAheadLog {
             logged_failures: 0,
             processing_failures: 0,
             has_pending_trim: false,
-            has_pending_compact: false,
+            has_pending_compact: saw_deletes,
             compact_on_next_sync: false,
             has_pending_dir_sync: false,
             last_written_without_sync: None,
@@ -191,8 +191,9 @@ impl WriteAheadLog {
         Ok(())
     }
 
-    fn read_all_records(reader: &mut WalReader) -> (HashMap<u64, RestoreItem>, u64) {
+    fn read_all_records(reader: &mut WalReader) -> (HashMap<u64, RestoreItem>, u64, bool) {
         let mut by_id: HashMap<u64, RestoreItem> = HashMap::new();
+        let mut saw_deletes = false;
 
         let mut max_seq_seen = 0;
         while let Some(entry_res) = reader.next() {
@@ -224,6 +225,7 @@ impl WriteAheadLog {
                 }
                 RestoreOp::Delete { id } => {
                     by_id.remove(&id);
+                    saw_deletes = true;
                 }
                 RestoreOp::Touch { id, seq, time_ms } => {
                     max_seq_seen = max(max_seq_seen, max(seq, id));
@@ -252,7 +254,7 @@ impl WriteAheadLog {
             }
         }
 
-        (by_id, max_seq_seen)
+        (by_id, max_seq_seen, saw_deletes)
     }
 
     fn restore(&mut self, mut by_id: HashMap<u64, RestoreItem>, max_seq_seen: u64) -> io::Result<Restored> {
@@ -369,11 +371,16 @@ impl WriteAheadLog {
         })
     }
 
-    pub fn start(self) -> io::Result<Sender<LogMsg>> {
+    /// The receiver disconnects once the WAL has written and synced everything and ended.
+    pub fn start(self) -> io::Result<(Sender<LogMsg>, Receiver<()>)> {
         let (tx, rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel::<()>();
 
-        thread::Builder::new().name("WAL".into()).spawn(move || self.run(rx))?;
-        Ok(tx)
+        spawn_critical_thread("WAL", move || {
+            let _done = done_tx;
+            self.run(rx)
+        })?;
+        Ok((tx, done_rx))
     }
 
     fn run(mut self, rx: Receiver<LogMsg>) {

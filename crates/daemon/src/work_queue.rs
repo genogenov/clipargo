@@ -60,6 +60,10 @@ impl<T> WorkQueue<T> {
     //     len
     // }
 
+    pub fn is_empty(&self) -> bool {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner).jobs.is_empty()
+    }
+
     pub fn retain<F: FnMut(&T) -> bool>(&self, f: F) -> usize {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let len = state.jobs.len();

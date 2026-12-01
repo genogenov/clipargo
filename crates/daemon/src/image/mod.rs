@@ -28,7 +28,6 @@ const JPEG_MAX_FILE_SIZE: u64 = 16 * 1024 * 1024;
 const MAX_INPUT_IMG_HEIGHT: u32 = 64 * 1024;
 const MAX_TOTAL_ALLOC: u64 = 5 * 1024 * 1024;
 const THUMBNAIL_BOX_SIZE: u32 = 256;
-const THUMBNAIL_QUALITY: u8 = 70;
 const WORKERS: u8 = 2;
 
 pub struct ImageJob {
@@ -41,17 +40,17 @@ pub enum ImageSource {
     File(PathBuf),
 }
 
-pub fn spawn_workers(queue: Arc<WorkQueue<ImageJob>>, index_tx: Sender<IndexMsg>, snap: SnapshotHandle) -> io::Result<()> {
+pub fn spawn_workers(queue: Arc<WorkQueue<ImageJob>>, index_tx: Sender<IndexMsg>, snap: SnapshotHandle, quality: u8) -> io::Result<()> {
     for i in 0..WORKERS {
         let (queue, tx, snap) = (queue.clone(), index_tx.clone(), snap.clone());
         thread::Builder::new()
             .name(format!("image-thumb-{i}"))
-            .spawn(move || run(&queue, &tx, &snap))?;
+            .spawn(move || run(&queue, &tx, &snap, quality))?;
     }
     Ok(())
 }
 
-fn run(queue: &WorkQueue<ImageJob>, index_tx: &Sender<IndexMsg>, snap: &SnapshotHandle) {
+fn run(queue: &WorkQueue<ImageJob>, index_tx: &Sender<IndexMsg>, snap: &SnapshotHandle, quality: u8) {
     if let Err(e) = lower_current_thread_priority(LOWER_THREAD_PRIORITY_BY) {
         log_warn!("image worker nice: {e}")
     }
@@ -63,13 +62,13 @@ fn run(queue: &WorkQueue<ImageJob>, index_tx: &Sender<IndexMsg>, snap: &Snapshot
 
         let meta = match panic::catch_unwind(AssertUnwindSafe(|| match job.source {
             ImageSource::Inline(b) => {
-                let res = make_thumbnail(ImageSourceReader::from_bytes(b));
+                let res = make_thumbnail(ImageSourceReader::from_bytes(b), quality);
                 log_debug!("Img worker: Produced img in {:?}", start.elapsed());
                 res
             }
             ImageSource::File(p) => match File::open(&p) {
                 Ok(f) => {
-                    let res = make_thumbnail(ImageSourceReader::from_file(f)?);
+                    let res = make_thumbnail(ImageSourceReader::from_file(f)?, quality);
                     log_debug!("Img worker: Produced img in {:?}", start.elapsed());
                     res
                 }

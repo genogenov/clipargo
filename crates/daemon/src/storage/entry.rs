@@ -10,7 +10,7 @@ use std::{
 use clipleaf_core::{FileListFormat, FileListScan, Mime, MimeKind, log_error, mime_types::TEXT_PLAIN};
 use xxhash_rust::xxh3::Xxh3;
 
-use crate::storage::{MAX_INLINE_TYPE_BYTES, PayloadFile, PayloadWriter};
+use crate::storage::{PayloadFile, PayloadWriter};
 
 #[derive(Debug)]
 pub struct Entry {
@@ -78,10 +78,11 @@ impl Debug for Data {
 
 pub struct EntryBuilder {
     pub(super) entry: Entry,
+    inline_max: usize,
 }
 
 impl EntryBuilder {
-    pub fn new(id: u64, dir: Arc<Path>) -> Self {
+    pub fn new(id: u64, dir: Arc<Path>, inline_max: usize) -> Self {
         EntryBuilder {
             entry: Entry {
                 id,
@@ -91,6 +92,7 @@ impl EntryBuilder {
                 pending_types: Vec::new(),
                 payloads_dir: dir,
             },
+            inline_max,
         }
     }
 
@@ -101,7 +103,8 @@ impl EntryBuilder {
         PayloadWriter {
             file: None,
             hasher: Xxh3::new(),
-            head: Some(Vec::with_capacity(MAX_INLINE_TYPE_BYTES)),
+            head: Some(Vec::with_capacity(self.inline_max)),
+            inline_max: self.inline_max,
             entry_id: self.entry.id,
             file_seqnum: seqnum,
             file_path_base: self.entry.payloads_dir.clone(),

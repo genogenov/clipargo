@@ -36,14 +36,16 @@ pub struct FetchJobDispatcher {
     payloads_dir: Arc<Path>,
     index_tx: Sender<IndexMsg>,
     idle_timeout: Duration,
+    content_size_inline_threshold: usize,
 }
 
 impl FetchJobDispatcher {
-    pub fn new(payloads_dir: Arc<Path>, index_tx: Sender<IndexMsg>, max_idle: Duration) -> Self {
+    pub fn new(payloads_dir: Arc<Path>, index_tx: Sender<IndexMsg>, max_idle: Duration, content_size_inline_threshold: usize) -> Self {
         Self {
             payloads_dir,
             index_tx,
             idle_timeout: max_idle,
+            content_size_inline_threshold,
         }
     }
 
@@ -65,7 +67,7 @@ impl FetchJobDispatcher {
             pipes.push(rx);
         }
 
-        let entry = EntryBuilder::new(id_seq, self.payloads_dir.clone());
+        let entry = EntryBuilder::new(id_seq, self.payloads_dir.clone(), self.content_size_inline_threshold);
 
         let now_ms = now_ms();
 
@@ -251,7 +253,7 @@ mod tests {
             Ok(IndexMsg::Insert { entry, .. }) => Some(entry),
             _ => None,
         });
-        let entry = EntryBuilder::new(ID, Arc::from(dir.0.as_path()));
+        let entry = EntryBuilder::new(ID, Arc::from(dir.0.as_path()), 5 * 1024);
         let outcome = fetch((readers, mimes(names)), entry, cancel, idle, tx, ID, 0);
         let sent = index.join().unwrap();
         (outcome, sent)

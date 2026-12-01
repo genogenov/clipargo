@@ -7,10 +7,9 @@ use std::{
         Arc, Mutex, MutexGuard, PoisonError,
         mpsc::{self, Receiver, Sender, SyncSender},
     },
-    thread,
 };
 
-use clipleaf_core::{ContentKind, log_debug, log_error, log_warn};
+use clipleaf_core::{ContentKind, log_debug, log_error, log_info, log_warn};
 use clipleaf_ipc::protocol::{
     handshake::{ErrorCode, ErrorReply},
     v1::models::{Clear, ClearReply, Delete, DeleteReply, Pin, PinReply, Restore, RestoreReply},
@@ -27,6 +26,7 @@ use crate::{
         Data, Entry, TypeMeta,
         wal::log::{LogMsg, Restored},
     },
+    thread_util::spawn_critical_thread,
     work_queue::WorkQueue,
 };
 
@@ -61,6 +61,8 @@ pub enum IndexMsg {
         include_pinned: bool,
         reply: ReplyWaitHandle<Clear>,
     },
+    // ends the index - the WAL then gets its last messages, syncs and ends too
+    Shutdown,
 }
 
 #[derive(Debug, Clone)]
@@ -102,6 +104,7 @@ struct Index {
 
 impl Index {
     fn run(mut self, rx: Receiver<IndexMsg>) {
+        self.evict_on_start();
         // queue jobs for all items that currently do not have thumbs before we start indexing
         for item in self.current.items.iter().rev() {
             for job in self.image_jobs(&item.entry) {
@@ -153,6 +156,7 @@ impl Index {
                         self.notify_removed();
                     }
                 }
+                IndexMsg::Shutdown => return,
             }
         }
     }
@@ -189,21 +193,7 @@ impl Index {
             log_error!("Failed sending message to WAL: {e}");
         }
 
-        let mut changes_vec = Vec::new();
-        while items.len().saturating_sub(self.pinned_count) > self.history_count_limit {
-            let Some(i) = items.iter().rposition(|it| !it.pinned) else {
-                break;
-            };
-
-            let item = items.remove(i);
-            self.remove_and_unpin(&item);
-            log_debug!("Evicting stale entry: {:?}", item);
-
-            changes_vec.push(Change::Removed(item.entry.id));
-            if let Err(e) = self.log_sender.send(LogMsg::Evict(item)) {
-                log_error!("Failed sending message to WAL: {e}");
-            }
-        }
+        let mut changes_vec = self.evict_over_limit(&mut items);
 
         let changes: &[Change] = {
             if !changes_vec.is_empty() {
@@ -222,6 +212,43 @@ impl Index {
             self.img_queue.push(imgjob);
         }
         let _ = done_signal.try_send(entry_id);
+    }
+
+    // the oldest unpinned entries above the limit
+    fn evict_over_limit(&mut self, items: &mut Vec<Item>) -> Vec<Change> {
+        let mut changes = Vec::new();
+        while items.len().saturating_sub(self.pinned_count) > self.history_count_limit {
+            let Some(i) = items.iter().rposition(|it| !it.pinned) else {
+                break;
+            };
+
+            let item = items.remove(i);
+            self.remove_and_unpin(&item);
+            log_debug!("Evicting stale entry: {:?}", item);
+
+            changes.push(Change::Removed(item.entry.id));
+            if let Err(e) = self.log_sender.send(LogMsg::Evict(item)) {
+                log_error!("Failed sending message to WAL: {e}");
+            }
+        }
+        changes
+    }
+
+    // in case a lowered history.limit is set, evict the oldest unpinned entries above the limit
+    fn evict_on_start(&mut self) {
+        if self.current.items.len().saturating_sub(self.pinned_count) <= self.history_count_limit {
+            return;
+        }
+        let mut items = self.current.items.clone();
+        let removed = self.evict_over_limit(&mut items);
+        if !removed.is_empty() {
+            log_info!(
+                "history.limit is {}: removed the {} oldest entries",
+                self.history_count_limit,
+                removed.len()
+            );
+            self.publish(items, &removed);
+        }
     }
 
     fn touch(&mut self, id: u64, seq: u64, time_ms: u64) -> bool {
@@ -410,7 +437,7 @@ pub fn spawn_index(
         request_sender,
     };
 
-    thread::Builder::new().name("index".into()).spawn(move || index.run(rx))?;
+    spawn_critical_thread("index", move || index.run(rx))?;
     Ok((tx, handle))
 }
 

@@ -4,7 +4,7 @@ use std::{
     os::unix::{fs::DirBuilderExt, net::UnixListener},
     path::PathBuf,
     sync::{Arc, mpsc::Sender},
-    thread::{self, JoinHandle},
+    thread::JoinHandle,
 };
 
 use clipleaf_core::{ffi::event_fd::EventFd, log_debug, log_warn};
@@ -15,6 +15,7 @@ use crate::{
     ipc::{handler_v1::HandlerV1, ipc_requests::IpcRequestSender, listener::IpcListener},
     selection::SelectionHandle,
     storage::lock_file,
+    thread_util::spawn_critical_thread,
 };
 
 pub struct IpcServer {
@@ -61,6 +62,7 @@ impl IpcServer {
         change_feed: Arc<ChangeFeed>,
         request_sender: IpcRequestSender,
         index_sender: Sender<IndexMsg>,
+        max_connections: usize,
     ) -> io::Result<()> {
         log_debug!("IPC Server: Deleting previous sock file at {}", self.socket_path.display());
 
@@ -77,8 +79,9 @@ impl IpcServer {
             self.shutdown.clone(),
             listener,
             HandlerV1::new(snapshot, selection, change_feed, request_sender, index_sender),
+            max_connections,
         );
-        let handle = thread::Builder::new().name("IPC-listener".to_owned()).spawn(move || {
+        let handle = spawn_critical_thread("IPC-listener", move || {
             listener.run();
         })?;
 

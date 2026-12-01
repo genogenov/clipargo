@@ -15,46 +15,22 @@ use clipleaf_ipc::protocol::{
 };
 use xxhash_rust::xxh3::xxh3_64;
 
-use crate::ipc::message_handler::ReplyWaitHandle;
+use crate::{
+    config::{NumLockMask, UnknownAppPasteKeys},
+    ipc::message_handler::ReplyWaitHandle,
+};
 
 pub const PASTE_TIMEOUT: Duration = Duration::from_millis(500);
 pub const FOCUS_WAIT: Duration = Duration::from_millis(100);
 pub const MAX_KEYMAP_SIZE: u32 = 1024 * 1024;
 pub const RECONNECT_INTERVAL: Duration = Duration::from_secs(5);
 
-const KEY_V: u32 = 47;
 const MOD_SHIFT: u32 = 1 << 0;
 const MOD_LOCK: u32 = 1 << 1;
 const MOD_CONTROL: u32 = 1 << 2;
 // "Mod2", where every xkeyboard-config keymap puts NumLock.
 const MOD_NUM_LOCK_DEFAULT: u32 = 1 << 4;
 const REAL_MODS: [&[u8]; 8] = [b"Shift", b"Lock", b"Control", b"Mod1", b"Mod2", b"Mod3", b"Mod4", b"Mod5"];
-
-// The app_ids that get Ctrl+Shift+V, compared case-insensitively.
-pub const DEFAULT_TERMINALS: [&str; 22] = [
-    "kitty",
-    "com.mitchellh.ghostty",
-    "foot",
-    "footclient",
-    "alacritty",
-    "org.wezfurlong.wezterm",
-    "org.kde.konsole",
-    "org.gnome.console",
-    "org.gnome.terminal",
-    "org.gnome.ptyxis",
-    "com.gexperts.tilix",
-    "com.raggesilver.blackbox",
-    "io.elementary.terminal",
-    "xfce4-terminal",
-    "terminator",
-    "xterm",
-    "urxvt",
-    "st",
-    "st-256color",
-    "rio",
-    "contour",
-    "lxterminal",
-];
 
 enum Stage {
     SelectionSync { callback_id: u32 },
@@ -85,8 +61,17 @@ struct Unavailable {
     retry_at: Option<Instant>,
 }
 
+pub struct PasteSettings {
+    /// The app_ids that get Ctrl+Shift+V, compared case-insensitively.
+    pub terminals: Vec<String>,
+    pub unknown_app: UnknownAppPasteKeys,
+    /// The evdev code of the V key position.
+    pub v_keycode: u32,
+    pub num_lock_mask: NumLockMask,
+}
+
 pub struct PasteEngine {
-    terminals: Vec<String>,
+    settings: PasteSettings,
     session: Option<WlInputSession>,
     unavailable: Option<Unavailable>,
     has_toplevels: bool,
@@ -96,9 +81,9 @@ pub struct PasteEngine {
 }
 
 impl PasteEngine {
-    pub fn start(terminals: Vec<String>) -> Self {
+    pub fn start(settings: PasteSettings) -> Self {
         let mut engine = Self {
-            terminals,
+            settings,
             session: None,
             unavailable: None,
             has_toplevels: false,
@@ -261,7 +246,14 @@ impl PasteEngine {
         if self.keymap.as_ref().is_some_and(|k| k.hash == hash) {
             return;
         }
-        let num_lock_mask = num_lock_mask(&text).unwrap_or(MOD_NUM_LOCK_DEFAULT);
+        let num_lock_mask = match self.settings.num_lock_mask {
+            NumLockMask::Auto => num_lock_mask(&text).unwrap_or(MOD_NUM_LOCK_DEFAULT),
+            NumLockMask::Mod1 => 1 << 3,
+            NumLockMask::Mod2 => 1 << 4,
+            NumLockMask::Mod3 => 1 << 5,
+            NumLockMask::Mod4 => 1 << 6,
+            NumLockMask::Mod5 => 1 << 7,
+        };
         log_debug!("New keymap of {size} bytes, NumLock mask {num_lock_mask:#x}");
         self.keymap = Some(Keymap {
             format,
@@ -303,10 +295,18 @@ impl PasteEngine {
         let Some(keymap) = &self.keymap else {
             return reply_unavailable(pending.reply, "no keymap yet".into());
         };
-        let shortcut = pending.req.shortcut.unwrap_or_else(|| match &app_id {
-            Some(app_id) if self.terminals.iter().any(|t| t.eq_ignore_ascii_case(app_id)) => Shortcut::CtrlShiftV,
-            _ => Shortcut::CtrlV,
+        let shortcut = pending.req.shortcut.or_else(|| match &app_id {
+            Some(app_id) if self.settings.terminals.iter().any(|t| t.eq_ignore_ascii_case(app_id)) => Some(Shortcut::CtrlShiftV),
+            Some(_) => Some(Shortcut::CtrlV),
+            None => match self.settings.unknown_app {
+                UnknownAppPasteKeys::CtrlV => Some(Shortcut::CtrlV),
+                UnknownAppPasteKeys::CtrlShiftV => Some(Shortcut::CtrlShiftV),
+                UnknownAppPasteKeys::None => None,
+            },
         });
+        let Some(shortcut) = shortcut else {
+            return reply_unavailable(pending.reply, "the focused app is unknown and paste.unknown_app is \"none\"".into());
+        };
         let depressed = match shortcut {
             Shortcut::CtrlV => MOD_CONTROL,
             Shortcut::CtrlShiftV => MOD_CONTROL | MOD_SHIFT,
@@ -322,11 +322,11 @@ impl PasteEngine {
                 group,
             },
             KeyStep::Key {
-                key: KEY_V,
+                key: self.settings.v_keycode,
                 state: KeyState::Pressed,
             },
             KeyStep::Key {
-                key: KEY_V,
+                key: self.settings.v_keycode,
                 state: KeyState::Released,
             },
             KeyStep::Modifiers {

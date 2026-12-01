@@ -1,27 +1,41 @@
 #![forbid(unsafe_code)]
 mod change_feed;
+mod config;
 mod image;
 mod index;
 mod ipc;
 mod jobs;
 mod offer;
 mod paste_engine;
+mod sd_notify;
 mod selection;
 mod storage;
+mod thread_util;
 mod work_queue;
 
 use std::{
-    io::{self, Error},
-    os::fd::AsFd,
-    process::ExitCode,
-    sync::{Arc, mpsc::Sender},
+    env,
+    io::{self, Error, ErrorKind},
+    os::{fd::AsFd, unix::process::CommandExt},
+    path::{Path, PathBuf},
+    process::{Command, ExitCode},
+    sync::{
+        Arc,
+        mpsc::{Receiver, RecvTimeoutError, Sender},
+    },
+    thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use clipleaf_core::{
     WlBufferedStream, WlSessionEvent, WlSessionManager,
-    ffi::poll::{PollEvents, PollFd, poll},
-    init_logging, log_debug, log_error, log_info, pick_fetch_mimes,
+    ffi::{
+        event_fd::EventFd,
+        poll::{PollEvents, PollFd, poll},
+        process::raise_nofile_limit,
+        process_signal::{self, SIGHUP, SIGINT, SIGTERM, STOP_INTERNAL},
+    },
+    init_logging, install_panic_logger, log_debug, log_error, log_info, log_warn, pick_fetch_mimes,
 };
 use clipleaf_ipc::protocol::{
     handshake::{ErrorCode, ErrorReply},
@@ -30,6 +44,7 @@ use clipleaf_ipc::protocol::{
 
 use crate::{
     change_feed::ChangeFeed,
+    config::Config,
     index::{IndexMsg, SnapshotHandle},
     ipc::{
         ipc_requests::{IpcRequest, IpcRequestQueue, ipc_request_channel},
@@ -38,11 +53,11 @@ use crate::{
     },
     jobs::{JobData, JobId, JobList, JobOutcome, JobResult},
     offer::{
-        DataOwner, MAX_FETCHED_TYPES, MAX_PENDING_SERVES, RESTORE_ON_CLEAR, RESTORE_ON_START, TRACK_PRIMARY_SELECTION,
+        DataOwner, MAX_FETCHED_TYPES, MAX_PENDING_SERVES,
         offers_fetch::FetchJobDispatcher,
         serve::{ServeJob, spawn_servers},
     },
-    paste_engine::{DEFAULT_TERMINALS, PasteEngine},
+    paste_engine::{PasteEngine, PasteSettings},
     selection::SelectionHandle,
     storage::{
         FsDataStore, MAX_ENTRY_ID,
@@ -51,8 +66,27 @@ use crate::{
     work_queue::WorkQueue,
 };
 
-const FETCH_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
-const MAX_HISTORY_LIMIT: usize = 100;
+// queued pastes get this long to be picked up at a shutdown
+const SERVE_DRAIN_DEADLINE: Duration = Duration::from_secs(1);
+// and the ones being served this long to finish
+const SERVE_DRAIN_GRACE: Duration = Duration::from_millis(100);
+const WAL_DONE_DEADLINE: Duration = Duration::from_secs(5);
+
+const RELOAD_DEBOUNCE: Duration = Duration::from_millis(1500);
+
+// systemd doesnt restart on EXIT_USAGE, EXIT_UNAVAILABLE and EXIT_CONFIG
+const EXIT_USAGE: u8 = 64;
+const EXIT_UNAVAILABLE: u8 = 69;
+const EXIT_SOFTWARE: u8 = 70;
+const EXIT_CONFIG: u8 = 78;
+
+enum Stop {
+    Signal(i32),
+    // a thread the daemon cant run without ended - logged where it happened
+    Internal,
+    // SIGHUP
+    Reload,
+}
 
 struct Daemon {
     seq_counter: u64,
@@ -70,11 +104,17 @@ struct Daemon {
     pending_primary_fetch: Option<JobId>,
     pending_main_restore: Option<JobId>,
     pending_primary_restore: Option<JobId>,
-    _server: IpcServer,
+    restore_on_start: bool,
+    restore_on_clear: bool,
+    track_primary: bool,
+    reload_at: Option<Instant>,
+    process_signal_efd: &'static EventFd,
+    wal_done: Receiver<()>,
+    server: IpcServer,
     _store: FsDataStore,
 }
 impl Daemon {
-    fn init() -> io::Result<Self> {
+    fn init(config: &Config, process_signal_efd: &'static EventFd) -> io::Result<Self> {
         let mut seq_counter: u64 = 1;
         let mut store = FsDataStore::open_data_store_dir(None)?;
 
@@ -87,7 +127,7 @@ impl Daemon {
 
         store.lock()?;
 
-        let (log_tx, restored) = match init_wal(&store, &mut seq_counter) {
+        let (log_tx, wal_done, restored) = match init_wal(&store, &mut seq_counter) {
             Ok(it) => it,
             Err(err) => {
                 return Err(io::Error::new(err.kind(), format!("Failed to span WAL: {}", err)));
@@ -105,7 +145,7 @@ impl Daemon {
         let selection = SelectionHandle::new(change_feed.clone());
         let (ipc_tx, ipc_requests) = ipc_request_channel()?;
         let (index_tx, snapshot) = index::spawn_index(
-            MAX_HISTORY_LIMIT,
+            config.history.limit.get() as usize,
             log_tx.clone(),
             restored,
             img_queue.clone(),
@@ -115,19 +155,35 @@ impl Daemon {
         )?;
 
         log_debug!("Spawnig Img processing threads..");
-        image::spawn_workers(img_queue.clone(), index_tx.clone(), snapshot.clone())?;
+        image::spawn_workers(
+            img_queue.clone(),
+            index_tx.clone(),
+            snapshot.clone(),
+            config.thumbnails.quality.get() as u8,
+        )?;
 
         let data_owner = DataOwner::new();
 
         let mut stream = WlBufferedStream::connect_from_env()?;
         stream.set_nonblocking_writes();
         let session = WlSessionManager::initialize(stream)?;
-        // TODO: read the terminal list from the config file
-        let paste = PasteEngine::start(DEFAULT_TERMINALS.map(String::from).to_vec());
+        let paste = PasteEngine::start(PasteSettings {
+            terminals: config.paste.all_terminals(),
+            unknown_app: config.paste.unknown_app,
+            v_keycode: config.paste.v_keycode.get(),
+            num_lock_mask: config.paste.num_lock_mask,
+        });
         let jobs = JobList::new()?;
         let payloads_dir = store.payloads_dir();
 
-        match server.start(snapshot.clone(), selection.clone(), change_feed, ipc_tx, index_tx.clone()) {
+        match server.start(
+            snapshot.clone(),
+            selection.clone(),
+            change_feed,
+            ipc_tx,
+            index_tx.clone(),
+            config.ipc.max_connections.get() as usize,
+        ) {
             Ok(s) => s,
             Err(err) => {
                 return Err(io::Error::new(err.kind(), format!("Failed to start IPC server: {}", err)));
@@ -142,7 +198,12 @@ impl Daemon {
             session,
             snapshot,
             selection,
-            fetch_dispatcher: FetchJobDispatcher::new(payloads_dir, index_tx.clone(), FETCH_IDLE_TIMEOUT),
+            fetch_dispatcher: FetchJobDispatcher::new(
+                payloads_dir,
+                index_tx.clone(),
+                config.recording.idle_timeout(),
+                config.storage.inline_max_bytes.get() as usize,
+            ),
             index_tx,
             ipc_requests,
             paste,
@@ -150,7 +211,13 @@ impl Daemon {
             pending_main_restore: None,
             pending_primary_fetch: None,
             pending_primary_restore: None,
-            _server: server,
+            restore_on_start: config.history.restore_on_start,
+            restore_on_clear: config.history.restore_on_clear,
+            track_primary: config.history.track_primary,
+            reload_at: None,
+            process_signal_efd,
+            wal_done,
+            server,
             _store: store,
         })
     }
@@ -208,7 +275,7 @@ impl Daemon {
             None => {
                 let running = self.pending_fetch(is_primary).take();
                 self.selection.set(is_primary, None);
-                if (first_selection_event && RESTORE_ON_START) || (!first_selection_event && RESTORE_ON_CLEAR) {
+                if (first_selection_event && self.restore_on_start) || (!first_selection_event && self.restore_on_clear) {
                     log_debug!("Restoring last history entry");
                     match running {
                         Some(job_id) if is_primary => self.pending_primary_restore = Some(job_id),
@@ -283,7 +350,7 @@ impl Daemon {
             if let Some(owned) = self.data_owner.entry_id(is_primary)
                 && !in_history(owned)
             {
-                match snapshot.items.first().filter(|_| RESTORE_ON_CLEAR) {
+                match snapshot.items.first().filter(|_| self.restore_on_clear) {
                     Some(latest) => match self.data_owner.restore(&mut self.session, latest.entry.clone(), is_primary) {
                         Ok(()) => self.selection.set(is_primary, Some(latest.entry.id)),
                         Err(e) => {
@@ -322,17 +389,154 @@ impl Daemon {
             Err(e) => log_error!("Failed to restore selection to last history entry: {e}"),
         }
     }
+
+    /// IPC stops first, so no change races the last WAL writes. The WAL is synced and compacted last.
+    /// `stopping` tells systemd the service is going away
+    fn shutdown(self, stopping: bool) {
+        // the threads that end now are not failures
+        process_signal::request_stop(STOP_INTERNAL);
+        if stopping {
+            sd_notify::notify(sd_notify::State::Stopping);
+        }
+        let Daemon {
+            mut server,
+            session,
+            paste,
+            serve_queue,
+            index_tx,
+            wal_done,
+            ..
+        } = self;
+        server.shutdown();
+
+        // the queued pastes get picked up, then the last ones get a moment to finish
+        let drain_until = Instant::now() + SERVE_DRAIN_DEADLINE;
+        while !serve_queue.is_empty() && Instant::now() < drain_until {
+            thread::sleep(Duration::from_millis(10));
+        }
+        if serve_queue.is_empty() {
+            thread::sleep(SERVE_DRAIN_GRACE.min(drain_until.saturating_duration_since(Instant::now())));
+        } else {
+            log_warn!("Shutting down with pastes still queued - they are cut off");
+        }
+        // our sources go with the connection - the selection is empty until the next start restores it
+        drop(paste);
+        drop(session);
+
+        if index_tx.send(IndexMsg::Shutdown).is_err() {
+            log_warn!("The index had already ended");
+        }
+        match wal_done.recv_timeout(WAL_DONE_DEADLINE) {
+            Err(RecvTimeoutError::Timeout) => log_warn!("The WAL did not finish within {WAL_DONE_DEADLINE:?}"),
+            _ => log_debug!("WAL synced"),
+        }
+    }
 }
+
+const USAGE: &str = "usage: clipleafd [--config <path>]";
 
 fn main() -> ExitCode {
     init_logging();
-
-    match run() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(err) => {
-            log_error!("{}", err);
-            ExitCode::FAILURE
+    install_panic_logger();
+    let config_path = match config_path_arg() {
+        Ok(path) => path,
+        Err(None) => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
         }
+        Err(Some(e)) => {
+            log_error!("{e}\n{USAGE}");
+            return ExitCode::from(EXIT_USAGE);
+        }
+    };
+    let config = match config::load(config_path.as_deref()) {
+        Ok(config) => config,
+        Err(e) => {
+            log_error!("{e}");
+            return ExitCode::from(EXIT_CONFIG);
+        }
+    };
+    match raise_nofile_limit() {
+        Ok((before, after)) if before < after => log_debug!("Open file limit raised from {before} to {after}"),
+        Ok(_) => {}
+        Err(e) => log_warn!("Could not raise the open file limit: {e}"),
+    }
+    // first: a signal during the init is seen by the loop's first poll
+    let process_signal_efd = match process_signal::install_signals(&[SIGTERM, SIGINT, SIGHUP]) {
+        Ok(process_signal_efd) => process_signal_efd,
+        Err(e) => {
+            log_error!("Failed to install the signal handlers: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut daemon = match Daemon::init(&config, process_signal_efd) {
+        Ok(daemon) => daemon,
+        Err(e) => {
+            log_error!("{e}");
+            return exit_code(&e);
+        }
+    };
+
+    sd_notify::notify(sd_notify::State::Ready);
+    let stop = run(&mut daemon, config_path.as_deref());
+    let code = match &stop {
+        Ok(Stop::Signal(signum)) => {
+            log_info!("Received {}, shutting down", process_signal::signal_name(*signum));
+            ExitCode::SUCCESS
+        }
+        Ok(Stop::Internal) => ExitCode::from(EXIT_SOFTWARE),
+        Ok(Stop::Reload) => {
+            log_info!("Reloading the config: restarting");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            log_error!("{e}, shutting down");
+            exit_code(e)
+        }
+    };
+    let reload = matches!(stop, Ok(Stop::Reload));
+    daemon.shutdown(!reload);
+    if reload {
+        return reexec();
+    }
+    code
+}
+
+/// `--config <path>`; Err(None) for `--help`.
+fn config_path_arg() -> Result<Option<PathBuf>, Option<String>> {
+    let mut args = env::args_os().skip(1);
+    let mut path = None;
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("--config") => match args.next() {
+                Some(p) => path = Some(PathBuf::from(p)),
+                None => return Err(Some("--config needs a path".into())),
+            },
+            Some("-h" | "--help") => return Err(None),
+            _ => return Err(Some(format!("unknown argument {}", arg.display()))),
+        }
+    }
+    Ok(path)
+}
+
+// the same binary and arguments in this process: the PID stays, so systemd and exec-once keep it.
+// every fd is close-on-exec, so the locks are free again for the new run.
+fn reexec() -> ExitCode {
+    let mut args: Vec<_> = env::args_os().collect();
+    let argv0 = (!args.is_empty()).then(|| args.remove(0));
+    // after a package upgrade /proc/self/exe names the deleted binary: argv[0] finds the new one
+    let programs = env::current_exe().ok().map(|p| p.into_os_string()).into_iter().chain(argv0);
+    for program in programs {
+        let e = Command::new(&program).args(&args).exec();
+        log_error!("Failed to restart {} for the reload: {e}", program.display());
+    }
+    ExitCode::FAILURE
+}
+
+fn exit_code(e: &io::Error) -> ExitCode {
+    match e.kind() {
+        ErrorKind::Unsupported | ErrorKind::ResourceBusy => ExitCode::from(EXIT_UNAVAILABLE),
+        _ => ExitCode::FAILURE,
     }
 }
 
@@ -343,18 +547,16 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn init_wal(store: &FsDataStore, seq_counter: &mut u64) -> io::Result<(Sender<LogMsg>, Restored)> {
+fn init_wal(store: &FsDataStore, seq_counter: &mut u64) -> io::Result<(Sender<LogMsg>, Receiver<()>, Restored)> {
     log_debug!("Opening WAL file and restoring..");
     let (log, restored) = WriteAheadLog::open_restore(store.wal_dir(), store.payloads_dir())?;
     *seq_counter = restored.next_seq;
     log_debug!("Spawning WAL..");
-    let log_tx = log.start()?;
-    Ok((log_tx, restored))
+    let (log_tx, wal_done) = log.start()?;
+    Ok((log_tx, wal_done, restored))
 }
 
-fn run() -> io::Result<()> {
-    let mut daemon = Daemon::init()?;
-
+fn run(daemon: &mut Daemon, config_path: Option<&Path>) -> io::Result<Stop> {
     let mut first_selection_event = true;
     let mut first_primary_selection_event = true;
     loop {
@@ -372,19 +574,21 @@ fn run() -> io::Result<()> {
             } else {
                 PollEvents::EMPTY
             };
-        let timeout = daemon.paste.next_deadline().map(|d| d.saturating_duration_since(Instant::now()));
-        let (wl_events, job_events, ipc_events, input_events) = {
+        let deadline = [daemon.paste.next_deadline(), daemon.reload_at].into_iter().flatten().min();
+        let timeout = deadline.map(|d| d.saturating_duration_since(Instant::now()));
+        let (wl_events, job_events, ipc_events, process_signal_events, input_events) = {
             // Without an input connection the last entry is a placeholder that is not polled.
             let input_fd = daemon.paste.as_fd();
             let mut fds = [
                 PollFd::new(daemon.session.as_fd(), events),
                 PollFd::new(daemon.jobs.as_fd(), PollEvents::IN),
                 PollFd::new(daemon.ipc_requests.as_fd(), PollEvents::IN),
+                PollFd::new(daemon.process_signal_efd.as_fd(), PollEvents::IN),
                 PollFd::new(input_fd.unwrap_or(daemon.jobs.as_fd()), input_events),
             ];
             let polled = if input_fd.is_some() { fds.len() } else { fds.len() - 1 };
             poll(&mut fds[..polled], timeout)?;
-            (fds[0].revents(), fds[1].revents(), fds[2].revents(), fds[3].revents())
+            (fds[0].revents(), fds[1].revents(), fds[2].revents(), fds[3].revents(), fds[4].revents())
         }; // borrow ends before the drain
         if wl_events.has_any(PollEvents::NVAL) {
             return Err(Error::other("wayland socket not open"));
@@ -395,6 +599,28 @@ fn run() -> io::Result<()> {
         }
         if ipc_events.has_any(PollEvents::NVAL) {
             return Err(Error::other("ipc request efd not open"));
+        }
+        if process_signal_events.has_any(PollEvents::IN) {
+            daemon.process_signal_efd.drain()?;
+            match process_signal::stop_reason() {
+                Some(signum) if signum > 0 => return Ok(Stop::Signal(signum)),
+                Some(_) => return Ok(Stop::Internal),
+                None => {}
+            }
+            if process_signal::reset_reload() {
+                if daemon.reload_at.is_none() {
+                    log_info!("Received SIGHUP, reloading the config in {RELOAD_DEBOUNCE:?}");
+                }
+                daemon.reload_at = Some(Instant::now() + RELOAD_DEBOUNCE);
+            }
+        }
+        if daemon.reload_at.is_some_and(|at| Instant::now() >= at) {
+            daemon.reload_at = None;
+            // a broken file must not take the running daemon down
+            match config::load(config_path) {
+                Ok(_) => return Ok(Stop::Reload),
+                Err(e) => log_error!("{e}\nKeeping the running config"),
+            }
         }
         if job_events.has_any(PollEvents::IN) {
             daemon.jobs.reset_wait_event()?;
@@ -445,7 +671,7 @@ fn run() -> io::Result<()> {
                     clipboard_changed = true;
                     daemon.serve_queue.retain(|j| j.is_primary);
                 }
-                WlSessionEvent::PrimarySelection { .. } if TRACK_PRIMARY_SELECTION => {
+                WlSessionEvent::PrimarySelection { .. } if daemon.track_primary => {
                     primary_changed = true;
                     daemon.serve_queue.retain(|j| !j.is_primary);
                 }

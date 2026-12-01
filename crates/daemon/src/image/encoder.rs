@@ -13,7 +13,7 @@ use image::{
 use crate::{
     image::{
         JPEG_MAX_DECODED_SIZE, JPEG_MAX_FILE_SIZE, JPEG_MAX_WIDTH, MAX_INPUT_IMG_HEIGHT, MAX_TOTAL_ALLOC, PNG_MAX_DECODED_SIZE, PNG_MAX_WIDTH,
-        THUMBNAIL_BOX_SIZE, THUMBNAIL_QUALITY,
+        THUMBNAIL_BOX_SIZE,
     },
     storage::{ThumbNail, wal::encoder::MAX_THUMB_BYTES},
 };
@@ -82,7 +82,7 @@ impl From<ImageError> for ImageProcessingFail {
     }
 }
 
-pub fn make_thumbnail<R>(src: ImageSourceReader<R>) -> Result<ThumbNail, ImageProcessingFail>
+pub fn make_thumbnail<R>(src: ImageSourceReader<R>, quality: u8) -> Result<ThumbNail, ImageProcessingFail>
 where
     R: Read + Seek,
 {
@@ -139,7 +139,7 @@ where
     let rgba = downsized.into_rgba8();
     let has_alpha = rgba.pixels().any(|p| p[3] < 255);
     let (width, height) = rgba.dimensions();
-    let jpeg = encode_thumbnail_jpeg(rgba, has_alpha)?;
+    let jpeg = encode_thumbnail_jpeg(rgba, has_alpha, quality)?;
     if jpeg.len() > MAX_THUMB_BYTES as usize {
         return Err(ImageProcessingFail::permanent_err("thumb too big"));
     }
@@ -157,14 +157,14 @@ where
     })
 }
 
-fn encode_thumbnail_jpeg(mut rgba: RgbaImage, has_alpha: bool) -> Result<Vec<u8>, ImageProcessingFail> {
+fn encode_thumbnail_jpeg(mut rgba: RgbaImage, has_alpha: bool, quality: u8) -> Result<Vec<u8>, ImageProcessingFail> {
     if has_alpha {
         log_debug!("Img: worker: Img has alpha, blending into background");
         blend_into_bg(&mut rgba);
     }
     let (width, height) = rgba.dimensions();
     let mut out = Vec::new();
-    let mut enc = jpeg_encoder::Encoder::new(&mut out, THUMBNAIL_QUALITY);
+    let mut enc = jpeg_encoder::Encoder::new(&mut out, quality);
     enc.set_sampling_factor(jpeg_encoder::SamplingFactor::R_4_2_0);
     // enc.set_optimized_huffman_tables(true);
     enc.encode(&rgba, width as u16, height as u16, jpeg_encoder::ColorType::Rgba)

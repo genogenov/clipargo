@@ -3,7 +3,7 @@ pub mod event_fd;
 pub mod fd;
 pub mod poll;
 pub mod process;
-pub mod signal;
+pub mod process_signal;
 pub mod thread;
 pub mod time;
 

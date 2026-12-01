@@ -11,7 +11,7 @@ use std::{
 use clipleaf_core::{FileListScan, Mime, MimeKind, log_debug, log_error};
 use xxhash_rust::xxh3::Xxh3;
 
-use crate::storage::{Data, EntryBuilder, MAX_INLINE_TYPE_BYTES, TypeData, TypeMeta};
+use crate::storage::{Data, EntryBuilder, TypeData, TypeMeta};
 
 #[derive(Clone)]
 pub struct PayloadFile {
@@ -32,6 +32,7 @@ pub struct PayloadWriter {
     pub(super) file_seqnum: usize,
     pub(super) size: u64,
     pub(super) head: Option<Vec<u8>>,
+    pub(super) inline_max: usize,
     pub(super) hasher: Xxh3,
     pub(super) file: Option<(PayloadFile, File)>,
     pub(super) filescan: Option<FileListScan>,
@@ -43,7 +44,7 @@ impl PayloadWriter {
 
         let head = self.head.as_mut().unwrap();
 
-        let (fits, rest) = buff.split_at((MAX_INLINE_TYPE_BYTES - head.len()).min(buff.len()));
+        let (fits, rest) = buff.split_at(self.inline_max.saturating_sub(head.len()).min(buff.len()));
         head.extend_from_slice(fits);
 
         if !rest.is_empty() {

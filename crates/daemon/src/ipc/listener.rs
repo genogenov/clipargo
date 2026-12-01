@@ -19,8 +19,6 @@ use clipleaf_core::{
 
 use crate::ipc::{client_connection::IpcClientConnection, message_handler::RequestMessageHandler};
 
-const MAX_CONNECTIONS: usize = 32;
-
 pub struct IpcListener<T>
 where
     T: RequestMessageHandler,
@@ -28,15 +26,17 @@ where
     shutdown: Arc<EventFd>,
     listener: UnixListener,
     clients: Vec<JoinHandle<()>>,
+    max_connections: usize,
     next_client_seq: u64,
     handler: T,
 }
 
 impl<T: RequestMessageHandler + 'static> IpcListener<T> {
-    pub fn new(shutdown: Arc<EventFd>, listener: UnixListener, handler: T) -> Self {
+    pub fn new(shutdown: Arc<EventFd>, listener: UnixListener, handler: T, max_connections: usize) -> Self {
         Self {
             shutdown,
             listener,
+            max_connections,
             next_client_seq: 0,
             clients: Vec::new(),
             handler,
@@ -110,7 +110,7 @@ impl<T: RequestMessageHandler + 'static> IpcListener<T> {
             }
         }
 
-        if self.clients.len() >= MAX_CONNECTIONS {
+        if self.clients.len() >= self.max_connections {
             log_warn!("IPC Listener: At connection limit - dropping new connection");
         } else {
             stream.set_nonblocking(true)?;
