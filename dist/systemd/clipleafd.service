@@ -7,6 +7,9 @@ PartOf=graphical-session.target
 After=graphical-session.target
 # started before the compositor exported WAYLAND_DISPLAY it would connect to the wrong socket
 ConditionEnvironment=WAYLAND_DISPLAY
+# a crash loop ends: a 6th start within 30 s leaves the unit failed
+StartLimitIntervalSec=30
+StartLimitBurst=5
 
 [Service]
 Type=notify

@@ -5,11 +5,13 @@
 mod common;
 
 use std::{
+    fs::File,
     io::{Read, Write},
     os::unix::net::{UnixListener, UnixStream},
     path::PathBuf,
     process::Output,
     thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
 use common::{IsolatedCtl, Runtime, TempDir, assert_no_panic, command, output};
@@ -165,4 +167,55 @@ fn hide_without_runtime_dir_is_an_error_not_a_panic() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(1), "{stderr}");
     assert!(stderr.contains("XDG_RUNTIME_DIR"), "{stderr}");
+}
+
+/// The fake GUI's instance lock, held until dropped: the real GUI holds it until its process ends.
+fn hold_instance_lock(rt: &Runtime) -> File {
+    let lock = File::create(rt.socket_path().with_file_name("lock")).expect("create lock");
+    lock.lock().expect("lock");
+    lock
+}
+
+/// `quit` returns once the GUI has exited (its instance lock is free), so `quit && show` starts a
+/// new GUI instead of finding the old one.
+#[test]
+fn quit_waits_until_the_gui_has_exited() {
+    let s = Setup::new();
+    let gui = FakeGui::start(&s.rt, Answer::Reply(b"ok\n"));
+    let lock = hold_instance_lock(&s.rt);
+    let exits_after = Duration::from_millis(300);
+    // before the spawn: the lock is held at least `exits_after` from here
+    let start = Instant::now();
+    let gui_exit = thread::spawn(move || {
+        thread::sleep(exits_after);
+        drop(lock);
+    });
+
+    let out = s.run(&["quit"]);
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(start.elapsed() >= exits_after, "returned before the GUI exited: {:?}", start.elapsed());
+    assert_eq!(gui.received(), b"quit\n");
+    gui_exit.join().unwrap();
+}
+
+/// A GUI that answers but doesn't exit: `quit` gives up after its wait with exit 1.
+#[test]
+fn quit_fails_when_the_gui_keeps_running() {
+    let s = Setup::new();
+    let gui = FakeGui::start(&s.rt, Answer::Reply(b"ok\n"));
+    let _lock = hold_instance_lock(&s.rt);
+
+    let out = s.run(&["quit"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("still running"), "{stderr}");
+    assert_eq!(gui.received(), b"quit\n");
+}
+
+/// `quit` with no GUI running is a no-op success, like `hide` (it never starts the GUI).
+#[test]
+fn quit_without_gui_socket_exits_0() {
+    let s = Setup::new();
+    let out = s.run(&["quit"]);
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
 }

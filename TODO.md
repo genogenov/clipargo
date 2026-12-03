@@ -3,7 +3,7 @@
 - History daemon `clipleafd`
   - Case-insensitive search over the full content of every entry, file names included
   - More settings: a per-entry size limit, image type preferences, extra fetched types, BLAKE3 hashing, preview length
-  - Live reload of `config.toml` without the restart
+  - Restart into a changed `config.toml` on its own, without `systemctl --user reload`
   - Password manager copies: keep them in memory only, with an expiry, masked in the UIs
   - Larger histories (tens of thousands of entries) need a leaner in-memory index
   - Thumbnails made in a separate helper process with kernel memory and time limits, so a bad image can't take the daemon down
@@ -11,6 +11,7 @@
   - Tests and benchmarks: copy-to-recorded time, pastes served by the daemon, memory
 - GUI `clipleaf-default-gui`
   - Daemon status (entry count, history limit) in the pop-up
+  - Restart into a changed `config.toml` on its own
   - Live reload of `style.css` (re-measure the pages row height, taken at realize)
   - Large preview of the original image
   - Switch between an entry's types (for example the text and the image of a browser copy, or the paths and the file list) and restore only the one shown
@@ -29,6 +30,7 @@
   - MIME type inferred from the input
   - Several pastes at once
 - Trim the public API of `clipleaf-core` to what the tools use
+- Configuration reference: every daemon and GUI setting, its range and why, in its own file
 - Packaging for the major distros
 
 ## Nice to have
@@ -36,7 +38,6 @@
 - GUI: setting to open the pop-up centered or at the mouse pointer, and closing it with a click on any monitor
 - Older compositors: fallback to `zwlr_data_control_manager_v1` (river, Wayfire, sway before 1.11)
 - Search: full case folding, so "strasse" finds "Straße" and "file" finds "ﬁle" (ligatures from PDFs)
-- Daemon: live reload of `config.toml` on SIGHUP (`systemctl --user reload clipleafd`)
 - Clipboard syncing across devices
 - `clipleafctl --json` output for scripts
 - `paste -t text`: the best text type

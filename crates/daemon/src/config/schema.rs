@@ -40,7 +40,8 @@ pub struct Recording {
 pub struct Storage {
     /// Per type: larger types go to payload files. New entries only. The cap keeps an entry with
     /// every type inline inside one WAL record.
-    pub inline_max_bytes: Bounded<0, 8192>,
+    /// Also the preview depends on the inline content, so it needs to be > 0.
+    pub inline_max_bytes: Bounded<1024, 8192>,
 }
 
 #[derive(Deserialize, Debug, Clone)]

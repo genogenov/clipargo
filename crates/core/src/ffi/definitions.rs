@@ -82,6 +82,7 @@ pub const SIGHUP: i32 = 1;
 pub const SIGINT: i32 = 2;
 pub const SIGTERM: i32 = 15;
 
+pub const SIG_DFL: usize = 0;
 pub const SIG_IGN: usize = 1;
 
 pub const SIG_ERR: usize = usize::MAX;

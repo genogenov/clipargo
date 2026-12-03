@@ -100,7 +100,6 @@ fn a_touch_of_an_unknown_entry_is_ignored_but_its_seq_is_never_reused() {
 }
 
 #[test]
-#[ignore = "races the startup compaction: the harness counts the WAL records before it rewrites the file"]
 fn an_evicted_entry_stays_gone_after_a_restart() {
     let state = StateDir::new();
     let mut daemon = Daemon::start_in(&state);
@@ -114,7 +113,10 @@ fn an_evicted_entry_stays_gone_after_a_restart() {
     assert!(state.payload_files().is_empty(), "{:?}", state.payload_files());
     daemon.stop();
 
+    let salt = salt_of(&state.wal_bytes());
     let mut daemon = Daemon::start_in(&state);
+    // the replay saw the Delete: the daemon compacts the log at startup, on its own thread
+    daemon.wait_compacted(salt);
     assert!(state.payload_files().is_empty());
     assert!(daemon.has(&text(b"entry 0")));
     assert!(daemon.has(&text(b"entry 99")));

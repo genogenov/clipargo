@@ -134,13 +134,16 @@ Every setting is optional. The first file found is used: `clipleafd --config <pa
 limit = 100              # unpinned entries kept; pinned ones never count
 restore_on_clear = true  # put the latest entry back when the clipboard empties
 restore_on_start = true
-primary = false          # record and restore the primary selection too
+track_primary = false    # record and restore the primary selection too
 
 [recording]
 idle_timeout_ms = 5000   # a source that sends nothing for this long loses its entry
 
 [storage]
-inline_max_bytes = 5120  # per type, up to 8192; larger types go to files (new entries)
+inline_max_bytes = 5120  # per type, 1024 to 8192; larger types go to files (new entries).
+                         # Also how much of an entry the history shows and searches.
+                         # 8192 keeps an entry's 10 types in one history record and a page
+                         # of 100 entries in one message to the GUI
 
 [thumbnails]
 quality = 70             # JPEG quality of new thumbnails, 1-100
@@ -156,7 +159,9 @@ num_lock_mask = "auto"   # or "Mod1".."Mod5" when the keymap puts NumLock elsewh
 max_connections = 32
 ```
 
-Exit codes: 0 after a signal (SIGTERM, SIGINT), 1 on an error, 64 bad arguments, 69 the compositor has no `ext-data-control` or another `clipleafd` runs, 70 an internal thread ended, 78 a bad config. On a stop the history is written and synced before the exit.
+`history.limit` has no maximum, but the whole history is kept in memory and read at every start: above about 10 000 entries, expect more memory and a slower start.
+
+Exit codes: 0 after a signal (SIGTERM, SIGINT), 1 on an error, 64 bad arguments, 69 the compositor has no `ext-data-control` or another `clipleafd` runs, 70 an internal thread ended, 78 a bad config. On a stop the history is written and synced before the exit. A paste of more than 1 MiB that an app is still reading at that moment is cut off, also on a reload.
 
 ### `clipleaf-default-gui` (in progress)
 

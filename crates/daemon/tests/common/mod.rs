@@ -25,6 +25,7 @@ pub mod wal;
 
 use std::{
     collections::VecDeque,
+    ffi::{OsStr, OsString},
     fs,
     io::{Read, Write},
     os::{
@@ -182,6 +183,83 @@ pub struct Receive {
     pub fd: OwnedFd,
 }
 
+/// How a test starts `clipleafd`, beyond the history and runtime dirs: its arguments, more
+/// environment, and a lower soft open-file limit to start from.
+#[derive(Default)]
+pub struct Launch {
+    pub args: Vec<OsString>,
+    pub env: Vec<(OsString, OsString)>,
+    pub soft_nofile: Option<u64>,
+}
+
+impl Launch {
+    /// `--config <path>`.
+    pub fn config(path: &Path) -> Self {
+        Self {
+            args: vec!["--config".into(), path.into()],
+            ..Self::default()
+        }
+    }
+
+    pub fn env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
+        self.env.push((key.into(), value.into()));
+        self
+    }
+
+    pub fn command(&self, state: &StateDir, runtime: &RuntimeDir, display: &OsStr) -> Command {
+        let bin = env!("CARGO_BIN_EXE_clipleafd");
+        let mut command = match self.soft_nofile {
+            // the shell lowers the soft limit, then becomes clipleafd
+            Some(soft) => {
+                let mut c = Command::new("sh");
+                c.args(["-c", &format!("ulimit -Sn {soft} && exec \"$0\" \"$@\""), bin]);
+                c
+            }
+            None => Command::new(bin),
+        };
+        command
+            .args(&self.args)
+            .env_clear()
+            .env("WAYLAND_DISPLAY", display)
+            .env("XDG_STATE_HOME", state.root())
+            .env("XDG_RUNTIME_DIR", runtime.root())
+            .envs(self.env.iter().map(|(k, v)| (k, v)))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null());
+        command
+    }
+}
+
+/// Runs `clipleafd` until it exits on its own (a config or usage error, another daemon running,
+/// no compositor) and returns its status and stderr. `WAYLAND_DISPLAY` names no socket, so a
+/// daemon that gets past its setup exits with 1 when it tries to connect.
+pub fn run_to_exit(state: &StateDir, runtime: &RuntimeDir, launch: &Launch) -> (std::process::ExitStatus, String) {
+    let mut command = launch.command(state, runtime, OsStr::new("clipleaf-test-no-compositor"));
+    command.env("CLIPLEAF_LOG", "info").stderr(Stdio::piped());
+    let child = Guarded::new(command.spawn().expect("spawn clipleafd"));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let waiter = thread::spawn(move || {
+        let mut child = child;
+        let output = child.finish();
+        let _ = tx.send(());
+        output
+    });
+    rx.recv_timeout(WAIT).expect("clipleafd kept running");
+    let output = waiter.join().unwrap();
+    (output.status, String::from_utf8_lossy(&output.stderr).into_owned())
+}
+
+// SAFETY (for callers): kill(2) only sends a signal; it touches no memory of ours.
+unsafe extern "C" {
+    fn kill(pid: i32, sig: i32) -> i32;
+}
+
+pub fn send_signal(pid: u32, signal: i32) {
+    // SAFETY: see the extern block; pid is a child this test started and hasn't reaped.
+    let rc = unsafe { kill(pid as i32, signal) };
+    assert_eq!(rc, 0, "kill({pid}, {signal}): {}", std::io::Error::last_os_error());
+}
+
 pub struct Daemon {
     peer: RawPeer,
     wal: PathBuf,
@@ -202,7 +280,7 @@ pub struct Daemon {
     child: Option<Guarded>,
     next_offer: u32,
     socket: PathBuf,
-    _comp: RawCompositor,
+    comp: RawCompositor,
     _own_state: Option<StateDir>,
     _own_runtime: Option<RuntimeDir>,
 }
@@ -225,17 +303,23 @@ impl Daemon {
         daemon
     }
 
+    /// As `start_in`, started as `launch` says.
+    pub fn start_launched_in(state: &StateDir, launch: &Launch) -> Self {
+        let runtime = RuntimeDir::new();
+        let mut daemon = Self::start_launch(state, &runtime, launch);
+        daemon._own_runtime = Some(runtime);
+        daemon
+    }
+
     /// As `start_in`, with `$XDG_RUNTIME_DIR` = `runtime`.
     pub fn start_with(state: &StateDir, runtime: &RuntimeDir) -> Self {
+        Self::start_launch(state, runtime, &Launch::default())
+    }
+
+    /// As `start_with`, started as `launch` says.
+    pub fn start_launch(state: &StateDir, runtime: &RuntimeDir, launch: &Launch) -> Self {
         let comp = RawCompositor::new();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_clipleafd"));
-        command
-            .env_clear()
-            .env("WAYLAND_DISPLAY", comp.path())
-            .env("XDG_STATE_HOME", state.root())
-            .env("XDG_RUNTIME_DIR", runtime.root())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null());
+        let mut command = launch.command(state, runtime, comp.path().as_os_str());
         match std::env::var("CLIPLEAF_TEST_LOG") {
             Ok(level) => command.env("CLIPLEAF_LOG", level).stderr(Stdio::inherit()),
             Err(_) => command.env("CLIPLEAF_LOG", "off").stderr(Stdio::null()),
@@ -251,7 +335,6 @@ impl Daemon {
             panic!("clipleafd exited at startup: {status}");
         }
         let peer = comp.accept();
-        peer.send(&raw::registry_reply(&[(1, "wl_seat", 1), (54, "ext_data_control_manager_v1", 1)]));
         let mut daemon = Self {
             peer,
             wal: state.wal(),
@@ -266,28 +349,73 @@ impl Daemon {
             child: Some(Guarded::new(child)),
             next_offer: SERVER_ID_START,
             socket: runtime.socket(),
-            _comp: comp,
+            comp,
             _own_state: None,
             _own_runtime: None,
         };
+        daemon.answer_connection();
+        daemon
+    }
+
+    // Answers the registry round trip of a new connection and waits until the data device exists.
+    fn answer_connection(&mut self) {
+        self.peer
+            .send(&raw::registry_reply(&[(1, "wl_seat", 1), (54, "ext_data_control_manager_v1", 1)]));
         // Device events only make sense once the device exists: wait for get_data_device.
         let mut seen = Vec::new();
         while !seen
             .iter()
             .any(|r: &Request| r.object_id == MANAGER && r.opcode == MANAGER_GET_DATA_DEVICE)
         {
-            daemon.wait_readable("get_data_device");
-            let requests = daemon.peer.requests();
+            self.wait_readable("get_data_device");
+            let requests = self.peer.requests();
             // Readable with nothing to read is EOF: the daemon hung up (it failed at startup).
             if requests.is_empty() {
-                let status = daemon.child.as_mut().unwrap().child().try_wait().unwrap();
+                let status = self.child.as_mut().unwrap().child().try_wait().unwrap();
                 panic!("clipleafd hung up before get_data_device (exit status: {status:?})");
             }
             seen.extend(requests);
         }
         // The history is restored (and the log cut or reset) before the daemon connects.
-        daemon.seen = wal::records(&fs::read(&daemon.wal).unwrap()).len();
-        daemon
+        self.seen = wal::records(&fs::read(&self.wal).unwrap()).len();
+    }
+
+    /// Whether the daemon connects to the compositor again within `within` - what a reload does:
+    /// it restarts in place (same pid) into the new config. Answers the new connection as at the
+    /// start; the old one's offers, sources and selections are forgotten.
+    pub fn reconnects_within(&mut self, within: Duration) -> bool {
+        let mut listener = [PollFd::new(self.comp.listener_fd(), PollEvents::IN)];
+        if !matches!(poll(&mut listener, Some(within)), Ok(PollResult::Ready(_))) {
+            return false;
+        }
+        self.peer = self.comp.accept();
+        self.destroyed.clear();
+        self.sources.clear();
+        self.sets.clear();
+        self.sets_seen = 0;
+        self.syncs.clear();
+        self.fds.clear();
+        self.next_offer = SERVER_ID_START;
+        self.answer_connection();
+        true
+    }
+
+    pub fn signal(&mut self, signal: i32) {
+        let pid = self.pid();
+        send_signal(pid, signal);
+    }
+
+    /// Waits (at most `WAIT`) for the daemon to exit on its own and returns how it did.
+    pub fn wait_exit(&mut self) -> std::process::ExitStatus {
+        let child = self.child.as_mut().unwrap().child();
+        let start = Instant::now();
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                return status;
+            }
+            assert!(start.elapsed() < WAIT, "clipleafd kept running");
+            thread::sleep(Duration::from_millis(1));
+        }
     }
 
     pub fn pid(&mut self) -> u32 {
@@ -453,12 +581,12 @@ impl Daemon {
 
     /// Accepts the daemon's second connection, the one for auto-paste.
     pub fn accept_input(&self) -> input::InputPeer {
-        let mut listener = [PollFd::new(self._comp.listener_fd(), PollEvents::IN)];
+        let mut listener = [PollFd::new(self.comp.listener_fd(), PollEvents::IN)];
         assert!(
             matches!(poll(&mut listener, Some(WAIT)), Ok(PollResult::Ready(_))),
             "clipleafd never opened its input connection"
         );
-        input::InputPeer::new(self._comp.accept())
+        input::InputPeer::new(self.comp.accept())
     }
 
     /// Waits until the daemon has sent a `wl_display.sync` on this connection.

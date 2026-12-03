@@ -23,7 +23,6 @@ use std::{
         Arc,
         mpsc::{Receiver, RecvTimeoutError, Sender},
     },
-    thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -33,7 +32,7 @@ use clipleaf_core::{
         event_fd::EventFd,
         poll::{PollEvents, PollFd, poll},
         process::raise_nofile_limit,
-        process_signal::{self, SIGHUP, SIGINT, SIGTERM, STOP_INTERNAL},
+        process_signal::{self, SIGHUP, SIGINT, SIGTERM},
     },
     init_logging, install_panic_logger, log_debug, log_error, log_info, log_warn, pick_fetch_mimes,
 };
@@ -66,10 +65,6 @@ use crate::{
     work_queue::WorkQueue,
 };
 
-// queued pastes get this long to be picked up at a shutdown
-const SERVE_DRAIN_DEADLINE: Duration = Duration::from_secs(1);
-// and the ones being served this long to finish
-const SERVE_DRAIN_GRACE: Duration = Duration::from_millis(100);
 const WAL_DONE_DEADLINE: Duration = Duration::from_secs(5);
 
 const RELOAD_DEBOUNCE: Duration = Duration::from_millis(1500);
@@ -394,7 +389,7 @@ impl Daemon {
     /// `stopping` tells systemd the service is going away
     fn shutdown(self, stopping: bool) {
         // the threads that end now are not failures
-        process_signal::request_stop(STOP_INTERNAL);
+        thread_util::mark_shutting_down();
         if stopping {
             sd_notify::notify(sd_notify::State::Stopping);
         }
@@ -402,23 +397,12 @@ impl Daemon {
             mut server,
             session,
             paste,
-            serve_queue,
             index_tx,
             wal_done,
             ..
         } = self;
         server.shutdown();
 
-        // the queued pastes get picked up, then the last ones get a moment to finish
-        let drain_until = Instant::now() + SERVE_DRAIN_DEADLINE;
-        while !serve_queue.is_empty() && Instant::now() < drain_until {
-            thread::sleep(Duration::from_millis(10));
-        }
-        if serve_queue.is_empty() {
-            thread::sleep(SERVE_DRAIN_GRACE.min(drain_until.saturating_duration_since(Instant::now())));
-        } else {
-            log_warn!("Shutting down with pastes still queued - they are cut off");
-        }
         // our sources go with the connection - the selection is empty until the next start restores it
         drop(paste);
         drop(session);
@@ -438,6 +422,14 @@ const USAGE: &str = "usage: clipleafd [--config <path>]";
 fn main() -> ExitCode {
     init_logging();
     install_panic_logger();
+    
+    let process_signal_efd = match process_signal::install_signals(&[SIGHUP]) {
+        Ok(process_signal_efd) => process_signal_efd,
+        Err(e) => {
+            log_error!("Failed to install the SIGHUP handler: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let config_path = match config_path_arg() {
         Ok(path) => path,
         Err(None) => {
@@ -461,14 +453,6 @@ fn main() -> ExitCode {
         Ok(_) => {}
         Err(e) => log_warn!("Could not raise the open file limit: {e}"),
     }
-    // first: a signal during the init is seen by the loop's first poll
-    let process_signal_efd = match process_signal::install_signals(&[SIGTERM, SIGINT, SIGHUP]) {
-        Ok(process_signal_efd) => process_signal_efd,
-        Err(e) => {
-            log_error!("Failed to install the signal handlers: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
     let mut daemon = match Daemon::init(&config, process_signal_efd) {
         Ok(daemon) => daemon,
         Err(e) => {
@@ -476,6 +460,11 @@ fn main() -> ExitCode {
             return exit_code(&e);
         }
     };
+    if let Err(e) = process_signal::install_signals(&[SIGTERM, SIGINT]) {
+        log_error!("Failed to install the signal handlers: {e}");
+        daemon.shutdown(true);
+        return ExitCode::FAILURE;
+    }
 
     sd_notify::notify(sd_notify::State::Ready);
     let stop = run(&mut daemon, config_path.as_deref());
@@ -497,6 +486,16 @@ fn main() -> ExitCode {
     let reload = matches!(stop, Ok(Stop::Reload));
     daemon.shutdown(!reload);
     if reload {
+        // from here a stop ends the process at once (shutdown is done, the history synced), so
+        // the exec below can't swallow one
+        let _ = process_signal::default_action(SIGTERM);
+        let _ = process_signal::default_action(SIGINT);
+        // a stop that came during the shutdown wins over the reload
+        if let Some(signum) = process_signal::stop_reason().filter(|s| *s > 0) {
+            log_info!("Received {} while reloading, shutting down", process_signal::signal_name(signum));
+            sd_notify::notify(sd_notify::State::Stopping);
+            return ExitCode::SUCCESS;
+        }
         return reexec();
     }
     code
@@ -525,10 +524,18 @@ fn reexec() -> ExitCode {
     let mut args: Vec<_> = env::args_os().collect();
     let argv0 = (!args.is_empty()).then(|| args.remove(0));
     // after a package upgrade /proc/self/exe names the deleted binary: argv[0] finds the new one
-    let programs = env::current_exe().ok().map(|p| p.into_os_string()).into_iter().chain(argv0);
-    for program in programs {
-        let e = Command::new(&program).args(&args).exec();
-        log_error!("Failed to restart {} for the reload: {e}", program.display());
+    let programs: Vec<_> = env::current_exe().ok().map(|p| p.into_os_string()).into_iter().chain(argv0).collect();
+    // a SIGHUP before the new run installs its handlers would end it
+    if let Err(e) = process_signal::ignore(SIGHUP) {
+        log_warn!("Failed to ignore SIGHUP for the restart: {e}");
+    }
+    for (i, program) in programs.iter().enumerate() {
+        let e = Command::new(program).args(&args).exec();
+        if i + 1 < programs.len() {
+            log_debug!("Failed to restart {}: {e}, trying the next path", program.display());
+        } else {
+            log_error!("Failed to restart {} for the reload: {e}", program.display());
+        }
     }
     ExitCode::FAILURE
 }

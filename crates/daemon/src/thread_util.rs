@@ -1,5 +1,6 @@
 use std::{
     io,
+    sync::atomic::{AtomicBool, Ordering},
     thread::{self, JoinHandle},
 };
 
@@ -17,12 +18,18 @@ pub fn spawn_critical_thread<T: Send + 'static>(name: &str, f: impl FnOnce() -> 
     })
 }
 
+static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
+
+pub fn mark_shutting_down() {
+    SHUTTING_DOWN.store(true, Ordering::Release);
+}
+
 // runs on a return and while unwinding
 struct EndGuard;
 
 impl Drop for EndGuard {
     fn drop(&mut self) {
-        if process_signal::stop_reason().is_none() {
+        if !SHUTTING_DOWN.load(Ordering::Acquire) && process_signal::stop_reason().is_none() {
             log_error!(
                 "Critical thread '{}' ended, shutting down",
                 thread::current().name().unwrap_or("<unnamed>")

@@ -440,7 +440,14 @@ fn config_warning(error: &str) -> gtk4::Box {
         .css_classes([classes::CONFIG_WARNING])
         .build();
     banner.append(&icons::image(icons::WARNING));
-    banner.append(&gtk4::Label::new(Some("Invalid config file, using the defaults (hover for details)")));
+    let label = gtk4::Label::builder()
+        .label("Invalid config file, using the defaults (hover for details)")
+        .wrap(true)
+        .max_width_chars(1)
+        .hexpand(true)
+        .xalign(0.0)
+        .build();
+    banner.append(&label);
     tooltip::set(&banner, error);
     banner
 }

@@ -74,6 +74,8 @@ const PLAIN: Colors = Colors {
 
 pub struct LogWriter {
     pub colors: Colors,
+    // stderr is the journal: every prefix starts with its "<N>" priority
+    journal: bool,
     info_prefix: &'static str,
     warn_prefix: &'static str,
     error_prefix: &'static str,
@@ -129,6 +131,7 @@ impl LogWriter {
         };
         Self {
             colors: if colored { ANSI } else { PLAIN },
+            journal,
             info_prefix: pick(concat!(bold!(), green!(), "info:", reset!()), "<6>info:", "info:"),
             warn_prefix: pick(concat!(bold!(), yellow!(), "warn:", reset!()), "<4>warn:", "warn:"),
             error_prefix: pick(concat!(bold!(), red!(), "error:", reset!()), "<3>error:", "error:"),
@@ -137,25 +140,30 @@ impl LogWriter {
     }
 
     pub fn info(&self, args: fmt::Arguments<'_>) {
-        Self::write_line(self.info_prefix, args);
+        self.write_line(self.info_prefix, args);
     }
 
     pub fn warn(&self, args: fmt::Arguments<'_>) {
-        Self::write_line(self.warn_prefix, args);
+        self.write_line(self.warn_prefix, args);
     }
 
     pub fn error(&self, args: fmt::Arguments<'_>) {
-        Self::write_line(self.error_prefix, args);
+        self.write_line(self.error_prefix, args);
     }
 
     #[cold]
     #[inline(never)]
     pub fn debug(&self, args: fmt::Arguments<'_>) {
-        Self::write_line(self.debug_prefix, args);
+        self.write_line(self.debug_prefix, args);
     }
 
-    fn write_line(prefix: &str, args: fmt::Arguments<'_>) {
-        let line = format!("{prefix} {args}\n");
+    fn write_line(&self, prefix: &str, args: fmt::Arguments<'_>) {
+        let mut line = format!("{prefix} {args}\n");
+        // journald makes each line a record of its own: each needs the priority
+        if self.journal && line.trim_end().contains('\n') {
+            let priority = &prefix[..3];
+            line = line.trim_end_matches('\n').replace('\n', &format!("\n{priority}")) + "\n";
+        }
         let _ = io::stderr().write_all(line.as_bytes());
     }
 }

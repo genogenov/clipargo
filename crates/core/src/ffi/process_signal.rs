@@ -9,7 +9,7 @@ use std::{
 
 pub use crate::ffi::definitions::{SIGHUP, SIGINT, SIGTERM};
 use crate::ffi::{
-    definitions::{__errno_location, SIG_ERR, signal, write},
+    definitions::{__errno_location, SIG_DFL, SIG_ERR, SIG_IGN, signal, write},
     event_fd::EventFd,
 };
 
@@ -20,24 +20,33 @@ static EXIT_SIGNAL_FD: AtomicI32 = AtomicI32::new(-1);
 static EXIT_REASON: AtomicI32 = AtomicI32::new(0);
 static RELOAD_REQUESTED: AtomicBool = AtomicBool::new(false);
 
-/// SIGHUP asks for a reload, every other signal in `signals` for a stop. The returned eventfd
-/// becomes readable after each: poll it, `drain` it, then check `stop_reason` and `take_reload`.
+/// SIGHUP asks for a reload, every other signal for a stop. Returns the eventfd that fires.
 pub fn install_signals(signals: &[i32]) -> io::Result<&'static EventFd> {
-    let exit_signal = match EXIT_SIGNAL.get() {
-        Some(exit_signal) => exit_signal,
-        None => {
-            let exit_signal = EventFd::new()?;
-            EXIT_SIGNAL.get_or_init(|| exit_signal)
-        }
-    };
-    EXIT_SIGNAL_FD.store(exit_signal.as_fd().as_raw_fd(), Ordering::Release);
+    let fd = init_signal_fd()?;
     for &signum in signals {
         // SAFETY: on_signal does only async-signal-safe work
         if unsafe { signal(signum, on_signal as extern "C" fn(i32) as usize) } == SIG_ERR {
             return Err(io::Error::last_os_error());
         }
     }
-    Ok(exit_signal)
+    Ok(fd)
+}
+
+pub fn ignore(signum: i32) -> io::Result<()> {
+    // SAFETY: SIG_IGN installs no code of ours
+    if unsafe { signal(signum, SIG_IGN) } == SIG_ERR {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Back to the kernel's default action for `signum`.
+pub fn default_action(signum: i32) -> io::Result<()> {
+    // SAFETY: SIG_DFL installs no code of ours
+    if unsafe { signal(signum, SIG_DFL) } == SIG_ERR {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 pub fn request_stop(reason: i32) {
@@ -65,6 +74,17 @@ pub fn signal_name(signum: i32) -> &'static str {
         SIGTERM => "SIGTERM",
         _ => "a signal",
     }
+}
+
+fn init_signal_fd() -> io::Result<&'static EventFd> {
+    if let Some(fd) = EXIT_SIGNAL.get() {
+        return Ok(fd);
+    }
+    let new = EventFd::new()?;
+    Ok(EXIT_SIGNAL.get_or_init(|| {
+        EXIT_SIGNAL_FD.store(new.as_fd().as_raw_fd(), Ordering::Release);
+        new
+    }))
 }
 
 extern "C" fn on_signal(signum: i32) {

@@ -54,9 +54,9 @@ impl Display for ClientError {
             ClientError::UnexpectedType(msg_type) => write!(f, "IPC Client unexpected response message type: {:?}", msg_type),
             ClientError::ResponseError(error_reply) => write!(f, "IPC Client response error: {error_reply}"),
             ClientError::ConnectionError(error_reply) => write!(f, "IPC Client connection error: {error_reply}"),
-            ClientError::UnsupportedVersion => write!(f, "IPC CLient got unsupported version from server"),
-            ClientError::Poisoned => write!(f, "IPC CLient connection is poisoned. Drop the client and reconnect."),
-            ClientError::Timeout => write!(f, "IPC CLient I/O timed out."),
+            ClientError::UnsupportedVersion => write!(f, "IPC Client got unsupported version from server"),
+            ClientError::Poisoned => write!(f, "IPC Client connection is poisoned. Drop the client and reconnect."),
+            ClientError::Timeout => write!(f, "IPC Client I/O timed out."),
             ClientError::EventQueueFull => write!(
                 f,
                 "IPC Client event queue is full and events were dropped. Client should fetch fresh snapshot(s)"
