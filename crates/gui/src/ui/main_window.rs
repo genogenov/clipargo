@@ -1,18 +1,22 @@
 use std::{
     cell::{Cell, RefCell},
+    io,
+    os::fd::{AsFd, AsRawFd},
     rc::Rc,
+    time::Instant,
 };
 
+use clipleaf_core::{WlPointerSession, WlPointerSessionEvent, log_error, log_info};
 use clipleaf_default_gui::GuiCommand;
 use clipleaf_ipc::protocol::v1::models::Paste;
 use gtk4::{
     gdk::{
         self,
-        prelude::{DeviceExt, DisplayExt, SeatExt, SurfaceExt},
+        prelude::{DeviceExt, DisplayExt, MonitorExt, SeatExt, SurfaceExt},
     },
     gio::{
         self,
-        prelude::{ApplicationExt, ApplicationExtManual},
+        prelude::{ApplicationExt, ApplicationExtManual, ListModelExtManual},
     },
     glib::{self, object::ObjectExt},
     prelude::{BoxExt, ButtonExt, EventControllerExt, GestureSingleExt, GtkWindowExt, NativeExt, ToggleButtonExt, WidgetExt},
@@ -20,13 +24,23 @@ use gtk4::{
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
 use crate::{
-    config::{Config, Setting},
+    config::{Config, Position, Setting},
     daemon_client::ClientCommand,
     history_item::HistoryItem,
     pubsub::Pub,
     state::CONNECTING,
     ui::{classes, clear_dialog::ClearDialog, icons, item_list::ItemList, search_field::SearchField, tooltip},
 };
+
+const NAMESPACE: &str = "clipleaf-default-gui";
+const BACKDROP_NAMESPACE: &str = "clipleaf-default-gui-backdrop";
+
+#[derive(Clone, Copy)]
+enum CardTarget {
+    Center,
+    // the card's top-left corner, in the output's logical coordinates
+    At(f64, f64),
+}
 
 enum HistoryKey {
     Pin,
@@ -51,6 +65,13 @@ pub struct MainWindow {
     restore_pending: Cell<bool>,
     // the key code of a held history key - it acts once
     history_key_held: Cell<Option<u32>>,
+    stage: gtk4::Overlay,
+    card_target: Rc<Cell<CardTarget>>,
+    // finds the pointer and catches clicks on the other outputs - None: the popup works without both
+    pointer_session: RefCell<Option<WlPointerSession>>,
+    pointer_source: Cell<Option<glib::SourceId>>,
+    // waiting for the pointer's position before presenting
+    placing: Cell<bool>,
 }
 
 impl MainWindow {
@@ -59,7 +80,7 @@ impl MainWindow {
         win.init_layer_shell(); // before anything realizes it
         win.set_layer(Layer::Overlay);
         win.set_keyboard_mode(KeyboardMode::Exclusive);
-        win.set_namespace(Some("clipleaf-default-gui"));
+        win.set_namespace(Some(NAMESPACE));
 
         for edge in [Edge::Left, Edge::Right, Edge::Top, Edge::Bottom] {
             win.set_anchor(edge, true); // full-screen backdrop
@@ -88,13 +109,21 @@ impl MainWindow {
         let card = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
         card.add_css_class(classes::CARD);
         let clear_dialog = ClearDialog::new();
-        let popup = gtk4::Overlay::builder()
-            .child(&card)
-            .halign(gtk4::Align::Center)
-            .valign(gtk4::Align::Center)
-            .build();
+        let popup = gtk4::Overlay::builder().child(&card).build();
         popup.add_overlay(&clear_dialog.root);
-        win.set_child(Some(&popup));
+        // placed at every allocation, so a card that grows stays on the output
+        let stage = gtk4::Overlay::new();
+        stage.add_overlay(&popup);
+        let card_target = Rc::new(Cell::new(CardTarget::Center));
+        let target = card_target.clone();
+        stage.connect_get_child_position(move |stage, child| {
+            let (_, natural) = child.preferred_size();
+            let area = (stage.width(), stage.height());
+            let size = (natural.width().min(area.0), natural.height().min(area.1));
+            let (x, y) = card_origin(area, size, target.get());
+            Some(gdk::Rectangle::new(x, y, size.0, size.1))
+        });
+        win.set_child(Some(&stage));
 
         card.append(&header);
         if let Some(error) = &config.load_error {
@@ -135,6 +164,11 @@ impl MainWindow {
             restore_pending: Cell::new(false),
             config: RefCell::new(config),
             history_key_held: Cell::new(None),
+            stage,
+            card_target,
+            pointer_session: RefCell::new(None),
+            pointer_source: Cell::new(None),
+            placing: Cell::new(false),
         });
 
         let p = main.clone();
@@ -224,7 +258,100 @@ impl MainWindow {
         });
         win.add_controller(click);
 
+        // gtk4-layer-shell before 1.3 turns the compositor closing the surface (its output went away) into a
+        // close request, which would destroy the window
+        let p = main.clone();
+        win.connect_close_request(move |_| {
+            p.hide();
+            glib::Propagation::Stop
+        });
+
+        let p = main.clone();
+        win.connect_realize(move |win| {
+            if let Some(surface) = win.surface() {
+                let p = p.clone();
+                surface.connect_enter_monitor(move |_, monitor| p.on_enter_monitor(monitor));
+            }
+        });
+
         main
+    }
+
+    // Without it (no layer shell, no wl_output version 4, or any error) the popup opens centered and only clicks
+    // on its own output close it.
+    pub fn start_pointer_session(self: &Rc<Self>) {
+        let session = match WlPointerSession::connect_from_env(BACKDROP_NAMESPACE) {
+            Ok(session) => session,
+            Err(err) => return log_pointer_session_end(&err),
+        };
+        let fd = session.as_fd().as_raw_fd();
+        self.pointer_session.replace(Some(session));
+        let p = self.clone();
+        let source = glib_unix::unix_fd_add_local(fd, glib::IOCondition::IN, move |_, _| {
+            p.drain_pointer_events();
+            glib::ControlFlow::Continue
+        });
+        self.pointer_source.set(Some(source));
+    }
+
+    fn drain_pointer_events(&self) {
+        while let Some(Some(event)) = self.with_pointer_session(|s| s.try_next_event()) {
+            self.on_pointer_event(event);
+        }
+    }
+
+    fn on_pointer_event(&self, event: WlPointerSessionEvent) {
+        match event {
+            WlPointerSessionEvent::Placement { output, pointer } => {
+                if self.placing.get() {
+                    self.place(output.as_deref(), pointer);
+                }
+            }
+            WlPointerSessionEvent::ClickedOutside | WlPointerSessionEvent::PopupOutputRemoved => {
+                if self.win.is_visible() {
+                    self.hide();
+                }
+            }
+        }
+    }
+
+    fn on_pointer_timeout(&self) {
+        if let Some(Some(event)) = self.with_pointer_session(|s| s.on_timeout(Instant::now())) {
+            self.on_pointer_event(event);
+        }
+    }
+
+    // GTK reports the output the popup is on: backdrops go on every other one.
+    fn on_enter_monitor(&self, monitor: &gdk::Monitor) {
+        if self.warming.get() || !self.win.is_visible() {
+            return;
+        }
+        if let Some(connector) = monitor.connector() {
+            self.with_pointer_session(|s| s.cover_outputs_except(&connector));
+        }
+    }
+
+    // Runs f and sends what it wrote. Writes the socket can't take wait for the next call: the compositor would have
+    // to stop reading for hundreds of shows to fill it. An error ends the session.
+    fn with_pointer_session<R>(&self, f: impl FnOnce(&mut WlPointerSession) -> io::Result<R>) -> Option<R> {
+        let result = {
+            let mut session = self.pointer_session.borrow_mut();
+            let session = session.as_mut()?;
+            f(session).and_then(|r| session.flush().map(|_| r))
+        };
+        result.map_err(|err| self.end_pointer_session(&err)).ok()
+    }
+
+    fn end_pointer_session(&self, err: &io::Error) {
+        log_pointer_session_end(err);
+        // before the fd closes, so the source never watches a reused fd
+        if let Some(source) = self.pointer_source.take() {
+            source.remove();
+        }
+        self.pointer_session.replace(None);
+        if self.placing.get() {
+            self.place(None, None);
+        }
     }
 
     fn history_key(&self, c: &gtk4::EventControllerKey) -> Option<HistoryKey> {
@@ -381,7 +508,7 @@ impl MainWindow {
             window_clone.finish_warmup();
         })));
     }
-    fn finish_warmup(&self) {
+    fn finish_warmup(self: &Rc<Self>) {
         self.warming.set(false);
         self.win.set_visible(false);
         self.win.set_opacity(1.0);
@@ -390,18 +517,66 @@ impl MainWindow {
             self.apply(cmd);
         }
     }
-    pub fn show(&self) {
+    pub fn show(self: &Rc<Self>) {
+        if self.placing.get() {
+            return;
+        }
+        let position = self.config.borrow().position;
+        if self.win.is_visible() || position == Position::Center {
+            return self.present();
+        }
+        if !self.locate_pointer() {
+            self.place(None, None);
+        }
+    }
+
+    // True: the popup is presented when the pointer is found, at the latest at the session's deadline.
+    fn locate_pointer(self: &Rc<Self>) -> bool {
+        if self.with_pointer_session(|s| s.locate_pointer()) != Some(true) {
+            return false;
+        }
+        self.placing.set(true);
+        let deadline = self.pointer_session.borrow().as_ref().and_then(|s| s.next_deadline());
+        if let Some(deadline) = deadline {
+            // not cancelled: a no-op once the pointer is found
+            let p = self.clone();
+            glib::timeout_add_local_once(deadline.saturating_duration_since(Instant::now()), move || p.on_pointer_timeout());
+        }
+        true
+    }
+
+    // On the named output with the card at the pointer, if both are known. Otherwise centered where the compositor picks.
+    fn place(&self, output: Option<&str>, pointer: Option<(f64, f64)>) {
+        self.placing.set(false);
+        let monitor = output.and_then(|name| monitor_by_connector(&self.win.display(), name));
+        self.card_target.set(match (&monitor, pointer) {
+            (Some(_), Some((x, y))) => CardTarget::At(x, y),
+            _ => CardTarget::Center,
+        });
+        self.win.set_monitor(monitor.as_ref());
+        self.stage.queue_allocate();
+        self.present();
+    }
+
+    fn present(&self) {
         self.win.present();
         self.search_field.focus();
         let _ = self.client_sender.try_publish(ClientCommand::SetVisible);
     }
+
     pub fn hide(&self) {
+        // not shown yet: only the search for the pointer stops
+        if self.placing.replace(false) {
+            self.with_pointer_session(|s| s.hide());
+            return;
+        }
         self.unmap();
         self.search_field.clear();
         self.item_list.rewind();
     }
     fn unmap(&self) {
         self.win.set_visible(false);
+        self.with_pointer_session(|s| s.hide());
         self.clear_dialog.close();
         self.card.set_sensitive(true);
         // its release goes to whatever has the focus now
@@ -409,10 +584,14 @@ impl MainWindow {
         let _ = self.client_sender.try_publish(ClientCommand::SetHidden);
     }
 
-    pub fn toggle(&self) {
-        if self.win.is_visible() { self.hide() } else { self.show() }
+    pub fn toggle(self: &Rc<Self>) {
+        if self.win.is_visible() || self.placing.get() {
+            self.hide()
+        } else {
+            self.show()
+        }
     }
-    pub fn apply(&self, cmd: GuiCommand) {
+    pub fn apply(self: &Rc<Self>, cmd: GuiCommand) {
         if cmd == GuiCommand::Quit {
             if let Some(app) = self.win.application() {
                 app.quit();
@@ -450,6 +629,31 @@ fn config_warning(error: &str) -> gtk4::Box {
     banner.append(&label);
     tooltip::set(&banner, error);
     banner
+}
+
+// The card's top-left corner: centered, or at the pointer, kept inside the area.
+fn card_origin(area: (i32, i32), card: (i32, i32), target: CardTarget) -> (i32, i32) {
+    let (free_w, free_h) = ((area.0 - card.0).max(0), (area.1 - card.1).max(0));
+    match target {
+        CardTarget::Center => (free_w / 2, free_h / 2),
+        CardTarget::At(x, y) => ((x as i32).clamp(0, free_w), (y as i32).clamp(0, free_h)),
+    }
+}
+
+fn monitor_by_connector(display: &gdk::Display, connector: &str) -> Option<gdk::Monitor> {
+    display
+        .monitors()
+        .iter::<gdk::Monitor>()
+        .filter_map(Result::ok)
+        .find(|m| m.connector().as_deref() == Some(connector))
+}
+
+fn log_pointer_session_end(err: &io::Error) {
+    if err.kind() == io::ErrorKind::Unsupported {
+        log_info!("Opening at the pointer and closing on clicks on other outputs are off: {err}");
+    } else {
+        log_error!("Opening at the pointer and closing on clicks on other outputs stopped: {err}");
+    }
 }
 
 fn build_status_elements() -> (gtk4::Box, gtk4::Label) {

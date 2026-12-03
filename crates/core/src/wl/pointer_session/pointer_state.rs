@@ -192,7 +192,7 @@ impl PointerState {
         Ok(true)
     }
 
-    pub(super) fn cover_others(&mut self, writer: &mut WlStreamWriter<'_>, popup_output: &str) -> io::Result<()> {
+    pub(super) fn cover_outputs_except(&mut self, writer: &mut WlStreamWriter<'_>, popup_output: &str) -> io::Result<()> {
         self.end_locating(writer)?;
         let Some(globals) = &self.globals else {
             return Ok(());

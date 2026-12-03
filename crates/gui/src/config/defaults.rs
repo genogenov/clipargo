@@ -1,6 +1,6 @@
 use clipleaf_ipc::search::MatchMode;
 
-use super::schema::{Bounded, Config, Renderer, RowLimits};
+use super::schema::{Bounded, Config, Position, Renderer, RowLimits};
 
 impl Default for RowLimits {
     fn default() -> Self {
@@ -19,6 +19,7 @@ impl Default for Config {
             renderer: Renderer::Gl,
             search_mode: MatchMode::Literal,
             rows: RowLimits::default(),
+            position: Position::Center,
             load_error: None,
             user_config_path: None,
             source_path: None,

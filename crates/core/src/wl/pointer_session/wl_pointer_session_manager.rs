@@ -55,9 +55,9 @@ impl WlPointerSession {
     }
 
     // Backdrops on every output but the popup's, so a click anywhere else closes the popup.
-    pub fn cover_others(&mut self, popup_output: &str) -> io::Result<()> {
+    pub fn cover_outputs_except(&mut self, except_output: &str) -> io::Result<()> {
         let (_, mut writer) = self.stream.split();
-        self.state.cover_others(&mut writer, popup_output)
+        self.state.cover_outputs_except(&mut writer, except_output)
     }
 
     pub fn hide(&mut self) -> io::Result<()> {

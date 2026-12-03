@@ -101,13 +101,14 @@ fn run(start: StartState) -> io::Result<gtk4::glib::ExitCode> {
             con_id: 0,
             conn: ConnState::Connecting,
         };
+        main.start_pointer_session();
         main.warmup();
         if start == StartState::Shown {
             main.apply(GuiCommand::Show);
         }
         let main_copy = main.clone();
         if let Some(sub) = sub.take() {
-            sub.subscribe(move |cmd| main_copy.as_ref().apply(cmd));
+            sub.subscribe(move |cmd| main_copy.apply(cmd));
         }
         if let Some(ev_sub) = ev_sub.take() {
             ev_sub.subscribe(move |ev| {

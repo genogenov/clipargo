@@ -24,6 +24,7 @@ pub struct Config {
     #[serde(with = "MatchModeDef")]
     pub search_mode: MatchMode,
     pub rows: RowLimits,
+    pub position: Position,
     /// Why the file was not used, shown in the popup.
     #[serde(skip)]
     pub load_error: Option<String>,
@@ -54,6 +55,16 @@ impl Renderer {
             Renderer::Auto => None,
         }
     }
+}
+
+/// Where the popup opens.
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Position {
+    /// Centered on the output the compositor picks.
+    Center,
+    /// With the card's top-left corner at the pointer, on the pointer's output. Centered when the pointer is hidden.
+    Pointer,
 }
 
 // MatchMode belongs to clipleaf-ipc, which knows nothing of config files
