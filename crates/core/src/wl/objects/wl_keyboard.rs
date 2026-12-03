@@ -16,7 +16,7 @@ impl WlObject for WlKeyboard {
     type Events = WlKeyboardEvents;
 }
 
-// "release" needs wl_seat version 3, and we bind version 1, so the keyboard lives as long as the connection.
+// The keyboard lives as long as the connection, so "release" (wl_seat version 3) is never sent.
 wl_enum! {
     pub enum WlKeyboardOps {
         Release = 0,

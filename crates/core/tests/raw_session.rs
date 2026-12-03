@@ -15,7 +15,7 @@ use helpers::*;
 
 #[test]
 fn initialize_binds_the_manager_and_the_seat_and_creates_a_device() {
-    // Server versions 9 (seat) and 1 (manager) are clamped to what is implemented: 1 for both.
+    // Server versions 9 (seat) and 1 (manager) are clamped to what is implemented: 3 and 1.
     let globals = [(1, "wl_seat", 9), (7, "wl_output", 4), (54, "ext_data_control_manager_v1", 1)];
     let mut rig = try_rig(&globals).unwrap();
     let requests = rig.flush_and_drain();
@@ -26,15 +26,15 @@ fn initialize_binds_the_manager_and_the_seat_and_creates_a_device() {
     assert_eq!(strip(&requests[1]), (DISPLAY, DISPLAY_SYNC));
     assert_eq!(requests[1].u32_at(0), CALLBACK);
 
-    for (request, (name, interface, new_id)) in requests[2..4]
+    for (request, (name, interface, version, new_id)) in requests[2..4]
         .iter()
-        .zip([(54, &b"ext_data_control_manager_v1"[..], MANAGER), (1, b"wl_seat", SEAT)])
+        .zip([(54, &b"ext_data_control_manager_v1"[..], 1, MANAGER), (1, b"wl_seat", 3, SEAT)])
     {
         assert_eq!(strip(request), (REGISTRY, REGISTRY_BIND));
         let (text, next) = request.string_at(4);
         assert_eq!(request.u32_at(0), name);
         assert_eq!(text, interface);
-        assert_eq!((request.u32_at(next), request.u32_at(next + 4)), (1, new_id));
+        assert_eq!((request.u32_at(next), request.u32_at(next + 4)), (version, new_id));
     }
 
     assert_eq!(strip(&requests[4]), (MANAGER, MANAGER_GET_DATA_DEVICE));

@@ -2,9 +2,14 @@ use std::fmt::Debug;
 use std::marker::PhantomData;
 
 use crate::wl::objects::WlGlobal;
+use crate::wl::objects::wl_compositor::WlCompositor;
 use crate::wl::objects::wl_data_managers::{ExtDataControlManagerV1, ZwlrDataControlManagerV1};
 use crate::wl::objects::wl_foreign_toplevel::ZwlrForeignToplevelManagerV1;
+use crate::wl::objects::wl_layer_shell::ZwlrLayerShellV1;
+use crate::wl::objects::wl_output::WlOutput;
 use crate::wl::objects::wl_seat::WlSeat;
+use crate::wl::objects::wl_shm::WlShm;
+use crate::wl::objects::wl_viewporter::WpViewporter;
 use crate::wl::objects::wl_virtual_keyboard::ZwpVirtualKeyboardManagerV1;
 use crate::wl::objects::{MessageHeader, WlObject, WlStr, wl_enum};
 use crate::wl::wl_message_reader::WlMessageReader;
@@ -17,12 +22,17 @@ struct Known {
 const fn known<I: WlGlobal>() -> Known {
     Known { name: &I::NAME }
 }
-const KNOWN: [Known; 5] = [
+// Singletons only. Outputs come and go, so they are reported to the session instead.
+const KNOWN: [Known; 9] = [
     known::<WlSeat>(),
     known::<ExtDataControlManagerV1>(),
     known::<ZwlrDataControlManagerV1>(),
     known::<ZwpVirtualKeyboardManagerV1>(),
     known::<ZwlrForeignToplevelManagerV1>(),
+    known::<WlCompositor>(),
+    known::<WlShm>(),
+    known::<WpViewporter>(),
+    known::<ZwlrLayerShellV1>(),
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -63,6 +73,11 @@ wl_enum! {
     pub enum RegistryOps {
         Bind = 0,
     }
+}
+
+pub enum RegistryEvent {
+    Output(RegistryInterface<WlOutput>),
+    GlobalRemove { global_name: u32 },
 }
 
 #[repr(u16)]
@@ -124,7 +139,7 @@ impl WlRegistry {
         })
     }
 
-    pub fn handle_event(&mut self, header: &MessageHeader, reader: &mut WlMessageReader) -> std::io::Result<()> {
+    pub fn handle_event(&mut self, header: &MessageHeader, reader: &mut WlMessageReader) -> std::io::Result<Option<RegistryEvent>> {
         if header.opcode == RegistryEvents::Global as u16 {
             let global_name = reader
                 .u32()
@@ -138,10 +153,19 @@ impl WlRegistry {
 
             if let Some(known_idx) = KNOWN.iter().position(|k| k.name.bytes == interface_name_slice) {
                 self.found[known_idx] = Some((global_name, version));
-            };
-            return Ok(());
+            } else if interface_name_slice == WlOutput::NAME.bytes {
+                return Ok(Some(RegistryEvent::Output(RegistryInterface {
+                    global_name,
+                    version,
+                    _marker: PhantomData,
+                })));
+            }
+            return Ok(None);
         } else if header.opcode == RegistryEvents::GlobalRemove as u16 {
-            return Ok(());
+            let global_name = reader
+                .u32()
+                .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "Failed to read removed global name"))?;
+            return Ok(Some(RegistryEvent::GlobalRemove { global_name }));
         }
 
         Err(std::io::Error::new(
@@ -188,7 +212,7 @@ mod tests {
 
     #[test]
     fn bind_sends_the_global_and_name_and_the_lower_of_server_and_implemented_version() {
-        assert_eq!(bind_request::<WlSeat>(7, 9), (7, b"wl_seat".to_vec(), 1));
+        assert_eq!(bind_request::<WlSeat>(7, 9), (7, b"wl_seat".to_vec(), 3));
         assert_eq!(
             bind_request::<ExtDataControlManagerV1>(54, 1),
             (54, b"ext_data_control_manager_v1".to_vec(), 1)

@@ -33,6 +33,11 @@ impl<'a> WlMessageWriterGuard<'a> {
     }
 
     #[inline(always)]
+    pub fn pack_i32(&mut self, value: i32) -> std::io::Result<()> {
+        self.pack_u32(value as u32)
+    }
+
+    #[inline(always)]
     pub fn pack_wl_str(&mut self, s: &WlStr) -> std::io::Result<()> {
         // the bytes in wl_str are already prefixed with the length, and there is null terminator at the end, so we can just copy them directly to the write buffer
         let len = s.wl_bytes.len() as u32;

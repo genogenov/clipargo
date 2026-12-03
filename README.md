@@ -53,6 +53,7 @@ Inspired by [wl-clipboard](https://github.com/bugaevc/wl-clipboard).
   - [x] The whole history however large it is, in pages of 100
   - [x] Live updates while open
   - [x] Pin, delete and clear: pinned entries on top, keyboard shortcuts, a confirmation before clearing
+  - [ ] Open centered or at the mouse pointer, and close with a click on any monitor
   - [ ] Switch between an entry's types (text, image, files) and restore only the one shown
   - [x] Documented CSS classes, states and colour variables
   - [ ] Live reload of `style.css`

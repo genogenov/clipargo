@@ -16,11 +16,13 @@ pub enum Route {
     Destroyed(WlInterface),
 }
 
-const MAX_CLIENT_INTERFACES: usize = 16;
+const INITIAL_CLIENT_OBJECTS: usize = 16;
+// Bounds the table when a compositor never sends delete_id.
+const MAX_CLIENT_OBJECTS: usize = 1 << 12;
 const MAX_SERVER_OBJECTS: usize = 1 << 16;
 
 pub struct WlMessageRouter {
-    client_interfaces: [Slot; MAX_CLIENT_INTERFACES],
+    client_interfaces: Vec<Slot>,
     server_interfaces: Vec<Slot>,
 }
 
@@ -60,7 +62,7 @@ impl<'a> Drop for WlPendingId<'a> {
 impl WlMessageRouter {
     pub fn new() -> Self {
         let mut instance = Self {
-            client_interfaces: [Slot::Free; MAX_CLIENT_INTERFACES],
+            client_interfaces: vec![Slot::Free; INITIAL_CLIENT_OBJECTS],
             server_interfaces: vec![Slot::Free; 16],
         };
         instance.client_interfaces[0] = Slot::Reserved;
@@ -148,8 +150,16 @@ impl WlMessageRouter {
         None
     }
 
-    fn find_free_client(&self) -> Option<usize> {
-        self.client_interfaces.iter().position(|slot| *slot == Slot::Free)
+    fn find_free_client(&mut self) -> Option<usize> {
+        if let Some(index) = self.client_interfaces.iter().position(|slot| *slot == Slot::Free) {
+            return Some(index);
+        }
+        let index = self.client_interfaces.len();
+        if index >= MAX_CLIENT_OBJECTS {
+            return None;
+        }
+        self.client_interfaces.push(Slot::Free);
+        Some(index)
     }
 
     fn get_slot(&self, object_id: u32) -> Result<&Slot> {

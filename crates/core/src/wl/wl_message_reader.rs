@@ -13,6 +13,11 @@ impl<'a> WlMessageReader<'a> {
         Some(value)
     }
 
+    // A 24.8 signed fixed-point number.
+    pub fn fixed(&mut self) -> Option<f64> {
+        self.u32().map(|raw| f64::from(raw as i32) / 256.0)
+    }
+
     pub fn str(&mut self) -> Option<&'a [u8]> {
         let (chunk, rest) = self.0.split_first_chunk::<4>()?;
 

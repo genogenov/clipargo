@@ -10,6 +10,7 @@
   - WebP thumbnails
   - Tests and benchmarks: copy-to-recorded time, pastes served by the daemon, memory
 - GUI `clipleaf-default-gui`
+  - Open centered or at the mouse pointer, and close with a click on any monitor
   - Daemon status (entry count, history limit) in the pop-up
   - Restart into a changed `config.toml` on its own
   - Live reload of `style.css` (re-measure the pages row height, taken at realize)
@@ -35,7 +36,6 @@
 
 ## Nice to have
 
-- GUI: setting to open the pop-up centered or at the mouse pointer, and closing it with a click on any monitor
 - Older compositors: fallback to `zwlr_data_control_manager_v1` (river, Wayfire, sway before 1.11)
 - Search: full case folding, so "strasse" finds "Straße" and "file" finds "ﬁle" (ligatures from PDFs)
 - Clipboard syncing across devices

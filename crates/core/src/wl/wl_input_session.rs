@@ -288,7 +288,18 @@ impl InputState {
             | WlInterface::DataDeviceManager
             | WlInterface::DataControlDevice
             | WlInterface::DataControlSource
-            | WlInterface::DataControlOffer => Err(Error::other(format!("{interface:?} is not used on the input connection"))),
+            | WlInterface::DataControlOffer
+            | WlInterface::Compositor
+            | WlInterface::Surface
+            | WlInterface::Shm
+            | WlInterface::ShmPool
+            | WlInterface::Buffer
+            | WlInterface::WpViewporter
+            | WlInterface::Viewport
+            | WlInterface::ZwlrLayerShell
+            | WlInterface::LayerSurface
+            | WlInterface::Output
+            | WlInterface::Pointer => Err(Error::other(format!("{interface:?} is not used on the input connection"))),
         }
     }
 

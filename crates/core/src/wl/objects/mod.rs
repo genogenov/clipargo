@@ -1,5 +1,6 @@
 use std::fmt::Debug;
 
+pub mod wl_compositor;
 pub mod wl_data_control_device;
 pub mod wl_data_managers;
 pub mod wl_data_offer;
@@ -7,8 +8,13 @@ pub mod wl_data_source;
 pub mod wl_display;
 pub mod wl_foreign_toplevel;
 pub mod wl_keyboard;
+pub mod wl_layer_shell;
+pub mod wl_output;
+pub mod wl_pointer;
 pub mod wl_registry;
 pub mod wl_seat;
+pub mod wl_shm;
+pub mod wl_viewporter;
 pub mod wl_virtual_keyboard;
 
 pub trait WlObject {
@@ -33,6 +39,17 @@ pub enum WlInterface {
     VirtualKeyboard,
     ZwlrForeignToplevelManager,
     ForeignToplevelHandle,
+    Compositor,
+    Surface,
+    Shm,
+    ShmPool,
+    Buffer,
+    WpViewporter,
+    Viewport,
+    ZwlrLayerShell,
+    LayerSurface,
+    Output,
+    Pointer,
 }
 
 pub trait WlGlobal: WlObject {
