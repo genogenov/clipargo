@@ -31,6 +31,9 @@ unsafe extern "C" {
     /// Creates a file descriptor for event notification. Link to doc: https://man7.org/linux/man-pages/man2/eventfd.2.html
     pub fn eventfd(initval: u32, flags: i32) -> i32;
 
+    /// Creates an anonymous file that lives in memory. Link to doc: https://man7.org/linux/man-pages/man2/memfd_create.2.html
+    pub fn memfd_create(name: *const std::ffi::c_char, flags: u32) -> i32;
+
     /// Sets the priority of a process, process group, or thread. Link to doc: https://man7.org/linux/man-pages/man2/setpriority.2.html
     pub fn setpriority(which: i32, who: u32, prio: i32) -> i32;
 
@@ -64,6 +67,8 @@ pub const F_GETFL: i32 = 3;
 pub const F_SETFL: i32 = 4;
 
 pub const EFD_CLOEXEC: i32 = O_CLOEXEC;
+
+pub const MFD_CLOEXEC: u32 = 1;
 
 pub const SCM_RIGHTS: i32 = 0x01;
 

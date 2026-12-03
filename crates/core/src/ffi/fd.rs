@@ -1,9 +1,11 @@
 use std::{
+    ffi::CStr,
+    fs::File,
     io,
-    os::fd::{AsRawFd, BorrowedFd},
+    os::fd::{AsRawFd, BorrowedFd, FromRawFd},
 };
 
-use crate::ffi::definitions::{F_GETFL, F_SETFL, F_SETPIPE_SZ, O_NONBLOCK, fcntl};
+use crate::ffi::definitions::{F_GETFL, F_SETFL, F_SETPIPE_SZ, MFD_CLOEXEC, O_NONBLOCK, fcntl, memfd_create};
 
 pub fn resize_pipe(fd: BorrowedFd, size: i32) -> io::Result<usize> {
     // SAFETY: F_SETPIPE_SZ is a valid fcntl command for setting the pipe size, which takes one arg.
@@ -14,6 +16,17 @@ pub fn resize_pipe(fd: BorrowedFd, size: i32) -> io::Result<usize> {
     }
 
     Err(io::Error::last_os_error())
+}
+
+/// An anonymous in-memory file. Without MFD_NOEXEC_SEAL, which kernels before 6.3 reject; with vm.memfd_noexec set the kernel seals it anyway.
+pub fn memfd(name: &CStr) -> io::Result<File> {
+    // SAFETY: name is a NUL-terminated string that outlives the call.
+    let fd = unsafe { memfd_create(name.as_ptr(), MFD_CLOEXEC) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: memfd_create just returned this fd and nothing else owns it.
+    Ok(unsafe { File::from_raw_fd(fd) })
 }
 
 /// Sets or clears O_NONBLOCK on the open file description behind `fd` (shared with its dups).
