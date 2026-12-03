@@ -422,7 +422,7 @@ const USAGE: &str = "usage: clipleafd [--config <path>]";
 fn main() -> ExitCode {
     init_logging();
     install_panic_logger();
-    
+
     let process_signal_efd = match process_signal::install_signals(&[SIGHUP]) {
         Ok(process_signal_efd) => process_signal_efd,
         Err(e) => {
