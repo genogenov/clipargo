@@ -43,7 +43,7 @@ wl_enum! {
     }
 }
 
-pub const CAPABILITY_POINTER: u32 = 1;
+// pub const CAPABILITY_POINTER: u32 = 1;
 pub const CAPABILITY_KEYBOARD: u32 = 1 << 1;
 
 pub enum SeatEvent {
