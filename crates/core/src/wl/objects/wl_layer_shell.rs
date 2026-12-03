@@ -37,7 +37,7 @@ pub enum Layer {
     Overlay = 3,
 }
 
-// pub const ANCHOR_ALL: u32 = 0b1111;
+pub const ANCHOR_ALL: u32 = 0b1111;
 
 impl BoundInterface<ZwlrLayerShellV1> {
     // Without an output the compositor picks one, usually the focused one. Keyboard interactivity defaults to none.

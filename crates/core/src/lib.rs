@@ -23,12 +23,13 @@ pub use wl::{
         wl_seat::WlSeat,
         wl_virtual_keyboard::KeyState,
     },
+    pointer_session::wl_pointer_session_manager::{WlPointerSession, WlPointerSessionEvent},
     wl_buffered_stream::WlBufferedStream,
-    wl_input_session::{KeyStep, WlInputSession, WlInputSessionEvent},
+    wl_clipboard_session_manager::{WlSessionEvent, WlSessionManager},
+    wl_input_session_manager::{KeyStep, WlInputSession, WlInputSessionEvent},
     wl_message_reader::WlMessageReader,
     wl_message_router::WlMessageRouter,
     wl_offer_tracker::WlOfferTracker,
-    wl_session_manager::{WlSessionEvent, WlSessionManager},
 };
 
 pub use content_kind::{ContentKind, ContentKinds};
