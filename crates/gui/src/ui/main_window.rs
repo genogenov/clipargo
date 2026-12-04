@@ -3,7 +3,7 @@ use std::{
     io,
     os::fd::{AsFd, AsRawFd},
     rc::Rc,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use clipleaf_core::{WlPointerSession, WlPointerSessionEvent, log_error, log_info};
@@ -72,6 +72,8 @@ pub struct MainWindow {
     pointer_source: Cell<Option<glib::SourceId>>,
     // waiting for the pointer's position before presenting
     placing: Cell<bool>,
+    // Set when the popup is placed, consumed when it gains keyboard focus.
+    recheck_pending: Cell<bool>,
 }
 
 impl MainWindow {
@@ -117,11 +119,14 @@ impl MainWindow {
         let card_target = Rc::new(Cell::new(CardTarget::Center));
         let target = card_target.clone();
         stage.connect_get_child_position(move |stage, child| {
-            let (_, natural) = child.preferred_size();
             let area = (stage.width(), stage.height());
-            let size = (natural.width().min(area.0), natural.height().min(area.1));
-            let (x, y) = card_origin(area, size, target.get());
-            Some(gdk::Rectangle::new(x, y, size.0, size.1))
+            // the height for the width the card gets, never below GTK's minimum
+            let (min_width, width, _, _) = child.measure(gtk4::Orientation::Horizontal, -1);
+            let width = width.min(area.0).max(min_width);
+            let (min_height, height, _, _) = child.measure(gtk4::Orientation::Vertical, width);
+            let height = height.min(area.1).max(min_height);
+            let (x, y) = card_origin(area, (width, height), target.get());
+            Some(gdk::Rectangle::new(x, y, width, height))
         });
         win.set_child(Some(&stage));
 
@@ -169,6 +174,7 @@ impl MainWindow {
             pointer_session: RefCell::new(None),
             pointer_source: Cell::new(None),
             placing: Cell::new(false),
+            recheck_pending: Cell::new(false),
         });
 
         let p = main.clone();
@@ -266,11 +272,15 @@ impl MainWindow {
             glib::Propagation::Stop
         });
 
-        let p = main.clone();
-        win.connect_realize(move |win| {
-            if let Some(surface) = win.surface() {
-                let p = p.clone();
-                surface.connect_enter_monitor(move |_, monitor| p.on_enter_monitor(monitor));
+        // The compositor gives keyboard focus only to a mapped surface, so a re-check started here reaches it after
+        // the popup's map: the popup under a still pointer gets its enter, and the first click works without motion.
+        let p = Rc::downgrade(&main);
+        win.connect_is_active_notify(move |win| {
+            if win.is_active()
+                && let Some(p) = p.upgrade()
+                && p.recheck_pending.take()
+            {
+                p.with_pointer_session(|s| s.recheck_pointer_focus());
             }
         });
 
@@ -307,7 +317,7 @@ impl MainWindow {
                     self.place(output.as_deref(), pointer);
                 }
             }
-            WlPointerSessionEvent::ClickedOutside | WlPointerSessionEvent::PopupOutputRemoved => {
+            WlPointerSessionEvent::ClickedOutside | WlPointerSessionEvent::UncoveredOutputRemoved => {
                 if self.win.is_visible() {
                     self.hide();
                 }
@@ -315,20 +325,25 @@ impl MainWindow {
         }
     }
 
-    fn on_pointer_timeout(&self) {
-        if let Some(Some(event)) = self.with_pointer_session(|s| s.on_timeout(Instant::now())) {
-            self.on_pointer_event(event);
+    fn on_pointer_timeout(self: &Rc<Self>) {
+        let event = self.pointer_session.borrow_mut().as_mut().map(|s| s.on_timeout(Instant::now()));
+        match event {
+            Some(Some(event)) => self.on_pointer_event(event),
+            // woken before the deadline, or a newer show's deadline is later
+            Some(None) if self.placing.get() => self.arm_pointer_timeout(),
+            _ => {}
         }
     }
 
-    // GTK reports the output the popup is on: backdrops go on every other one.
-    fn on_enter_monitor(&self, monitor: &gdk::Monitor) {
-        if self.warming.get() || !self.win.is_visible() {
+    // Not cancelled: a no-op once the pointer is found.
+    fn arm_pointer_timeout(self: &Rc<Self>) {
+        let Some(deadline) = self.pointer_session.borrow().as_ref().and_then(|s| s.next_deadline()) else {
             return;
-        }
-        if let Some(connector) = monitor.connector() {
-            self.with_pointer_session(|s| s.cover_outputs_except(&connector));
-        }
+        };
+        // glib counts whole milliseconds and drops the rest, so the wait is rounded up to never wake early
+        let wait = deadline.saturating_duration_since(Instant::now()).as_nanos().div_ceil(1_000_000);
+        let p = self.clone();
+        glib::timeout_add_local_once(Duration::from_millis(wait as u64), move || p.on_pointer_timeout());
     }
 
     // Runs f and sends what it wrote. Writes the socket can't take wait for the next call: the compositor would have
@@ -521,27 +536,26 @@ impl MainWindow {
         if self.placing.get() {
             return;
         }
-        let position = self.config.borrow().position;
-        if self.win.is_visible() || position == Position::Center {
+        if self.win.is_visible() {
             return self.present();
         }
-        if !self.locate_pointer() {
+        if !self.locate() {
             self.place(None, None);
         }
     }
 
-    // True: the popup is presented when the pointer is found, at the latest at the session's deadline.
-    fn locate_pointer(self: &Rc<Self>) -> bool {
-        if self.with_pointer_session(|s| s.locate_pointer()) != Some(true) {
+    // True: the popup is presented when its output is found, at the latest at the session's deadline.
+    fn locate(self: &Rc<Self>) -> bool {
+        let position = self.config.borrow().position;
+        let located = self.with_pointer_session(|s| match position {
+            Position::Center => s.locate_output(),
+            Position::Pointer => s.locate_pointer(),
+        });
+        if located != Some(true) {
             return false;
         }
         self.placing.set(true);
-        let deadline = self.pointer_session.borrow().as_ref().and_then(|s| s.next_deadline());
-        if let Some(deadline) = deadline {
-            // not cancelled: a no-op once the pointer is found
-            let p = self.clone();
-            glib::timeout_add_local_once(deadline.saturating_duration_since(Instant::now()), move || p.on_pointer_timeout());
-        }
+        self.arm_pointer_timeout();
         true
     }
 
@@ -554,6 +568,13 @@ impl MainWindow {
             _ => CardTarget::Center,
         });
         self.win.set_monitor(monitor.as_ref());
+        // Before the popup maps, so no backdrop is ever above it. Without a known output, the popup's can't be told
+        // apart: no backdrops, and only clicks on its own output close it.
+        match (output, &monitor) {
+            (Some(name), Some(_)) => self.with_pointer_session(|s| s.cover_outputs_except(name)),
+            _ => self.with_pointer_session(|s| s.hide()),
+        };
+        self.recheck_pending.set(true);
         self.stage.queue_allocate();
         self.present();
     }
@@ -576,6 +597,7 @@ impl MainWindow {
     }
     fn unmap(&self) {
         self.win.set_visible(false);
+        self.recheck_pending.set(false);
         self.with_pointer_session(|s| s.hide());
         self.clear_dialog.close();
         self.card.set_sensitive(true);

@@ -15,7 +15,7 @@ impl WlObject for WlOutput {
     type Events = WlOutputEvents;
 }
 impl WlGlobal for WlOutput {
-    // Version 4 is the first with "name", the connector GTK reports as the monitor's.
+    // Version 4 is the first with "name", the connector name (e.g. "DP-1").
     const MAX_VERSION: u32 = 4;
     const NAME: WlStr = wl_str_bytes!("wl_output");
     const INTERFACE: WlInterface = WlInterface::Output;

@@ -29,6 +29,17 @@ wl_enum! {
 }
 
 impl BoundInterface<WlCompositor> {
+    // A new region is empty.
+    pub fn create_region(&self, writer: WlMessageWriter, router: &mut WlMessageRouter) -> std::io::Result<WlRegion> {
+        let mut msg = writer.begin_message::<WlCompositor>(WlCompositorOps::CreateRegion, self.local_id)?;
+        let region_id = router.register_client(WlInterface::Region)?;
+        msg.pack_new_object_id(&region_id)?;
+        msg.end()?;
+        Ok(WlRegion {
+            local_id: region_id.commit(),
+        })
+    }
+
     pub fn create_surface(&self, writer: WlMessageWriter, router: &mut WlMessageRouter) -> std::io::Result<WlSurface> {
         let mut msg = writer.begin_message::<WlCompositor>(WlCompositorOps::CreateSurface, self.local_id)?;
         let surface_id = router.register_client(WlInterface::Surface)?;
@@ -53,6 +64,7 @@ wl_enum! {
         Destroy = 0,
         Attach = 1,
         Damage = 2,
+        SetInputRegion = 5,
         Commit = 6,
     }
 }
@@ -106,6 +118,13 @@ impl WlSurface {
         msg.end()
     }
 
+    // The region is copied, so one region can serve every surface.
+    pub fn set_input_region(&self, writer: WlMessageWriter, region: &WlRegion) -> std::io::Result<()> {
+        let mut msg = writer.begin_message::<WlSurface>(WlSurfaceOps::SetInputRegion, self.local_id)?;
+        msg.pack_u32(region.local_id)?;
+        msg.end()
+    }
+
     pub fn commit(&self, writer: WlMessageWriter) -> std::io::Result<()> {
         writer.begin_message::<WlSurface>(WlSurfaceOps::Commit, self.local_id)?.end()
     }
@@ -114,5 +133,22 @@ impl WlSurface {
     pub fn destroy(self, writer: WlMessageWriter, router: &mut WlMessageRouter) -> std::io::Result<()> {
         writer.begin_message::<WlSurface>(WlSurfaceOps::Destroy, self.local_id)?.end()?;
         router.mark_destroyed(self.local_id)
+    }
+}
+
+// Lives as long as the connection, so it is never destroyed.
+pub struct WlRegion {
+    pub local_id: u32,
+}
+impl WlObject for WlRegion {
+    type Ops = WlRegionOps;
+    type Events = NoEvents;
+}
+
+wl_enum! {
+    pub enum WlRegionOps {
+        Destroy = 0,
+        Add = 1,
+        Subtract = 2,
     }
 }

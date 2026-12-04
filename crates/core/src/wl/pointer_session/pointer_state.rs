@@ -22,7 +22,7 @@ use crate::{
     },
 };
 
-// The compositor answers in 2 ms at p99 (measured on sway), and a later popup would be noticed.
+// The compositor answers in 2 ms at p99 (measured on sway), and callers wait on it: longer would be noticed.
 const LOCATE_TIMEOUT: Duration = Duration::from_millis(20);
 // Version 4 is the first with the output name.
 const MIN_OUTPUT_VERSION: u32 = 4;
@@ -37,8 +37,9 @@ pub(super) struct PointerState {
     // The surface under the pointer.
     focus: Option<u32>,
     outputs: Vec<Output>,
-    // The global name of the output the popup is on.
-    popup_output: Option<u32>,
+    // The global name of the output "cover_outputs_except" left uncovered.
+    uncovered_output: Option<u32>,
+    dummy_surface: Option<DummySurface>,
     locating: Option<Locating>,
 }
 
@@ -51,7 +52,8 @@ struct Output {
 
 struct Locating {
     deadline: Instant,
-    dummy_surface: Option<DummySurface>,
+    // True: placed by the pointer's enter on a backdrop. False: by the dummy surface's output.
+    by_pointer: bool,
 }
 
 impl PointerState {
@@ -65,7 +67,8 @@ impl PointerState {
             pointer: None,
             focus: None,
             outputs: Vec::new(),
-            popup_output: None,
+            uncovered_output: None,
+            dummy_surface: None,
             locating: None,
         }
     }
@@ -128,11 +131,17 @@ impl PointerState {
                     } else if !has_pointer && let Some(pointer) = self.pointer.take() {
                         self.focus = None;
                         pointer.release(writer.get_writer(), &mut self.router)?;
+                        // Backdrops only report pointer clicks: without a pointer they only swallow touches.
+                        for output in &mut self.outputs {
+                            if let Some(backdrop) = output.backdrop.take() {
+                                backdrop.destroy(writer, &mut self.router)?;
+                            }
+                        }
                     }
                 }
                 Ok(None)
             }
-            WlInterface::Pointer => self.handle_pointer_event(writer, WlPointer::parse_message(header.opcode, body, fds)?),
+            WlInterface::Pointer => Ok(self.handle_pointer_event(WlPointer::parse_message(header.opcode, body, fds)?)),
             WlInterface::Output => {
                 if let OutputEvent::Name { name } = WlOutput::parse_message(header.opcode, body, fds)?
                     && let Some(output) = self.outputs.iter_mut().find(|o| o.output.local_id == header.object_id)
@@ -143,10 +152,13 @@ impl PointerState {
             }
             WlInterface::Surface => {
                 if let SurfaceEvent::Enter { output } = WlSurface::parse_message(header.opcode, body, fds)?
-                    && let Some(dummy) = self.dummy_surface_mut()
+                    && let Some(dummy) = self.dummy_surface.as_mut()
                     && dummy.surface.local_id == header.object_id
                 {
                     dummy.output = Some(output);
+                    if self.locating.as_ref().is_some_and(|locating| !locating.by_pointer) {
+                        return Ok(Some(self.place_at_dummy_output()));
+                    }
                 }
                 Ok(None)
             }
@@ -157,9 +169,12 @@ impl PointerState {
             }
             WlInterface::Shm => WlShm::parse_message(header.opcode, body, fds).map(|_| None),
             WlInterface::Buffer => WlBuffer::parse_message(header.opcode, body, fds).map(|_| None),
-            WlInterface::Compositor | WlInterface::ShmPool | WlInterface::WpViewporter | WlInterface::Viewport | WlInterface::ZwlrLayerShell => {
-                Err(Error::other(format!("Unexpected event for {interface:?}")))
-            }
+            WlInterface::Compositor
+            | WlInterface::Region
+            | WlInterface::ShmPool
+            | WlInterface::WpViewporter
+            | WlInterface::Viewport
+            | WlInterface::ZwlrLayerShell => Err(Error::other(format!("Unexpected event for {interface:?}"))),
             WlInterface::ExtDataControlManager
             | WlInterface::ZwlrDataControlManager
             | WlInterface::DataDeviceManager
@@ -174,101 +189,140 @@ impl PointerState {
         }
     }
 
+    // Backdrops on every output, then the dummy surface: the pointer's enter on a backdrop is the placement.
     pub(super) fn locate_pointer(&mut self, writer: &mut WlStreamWriter<'_>) -> io::Result<bool> {
+        self.locate(writer, true)
+    }
+
+    // Only the dummy surface: the output it enters is the placement.
+    pub(super) fn locate_output(&mut self, writer: &mut WlStreamWriter<'_>) -> io::Result<bool> {
+        self.locate(writer, false)
+    }
+
+    fn locate(&mut self, writer: &mut WlStreamWriter<'_>, by_pointer: bool) -> io::Result<bool> {
         self.hide(writer)?;
         let Some(globals) = &self.globals else {
             return Ok(false);
         };
+        // Without a pointer there is no click to catch.
         if self.pointer.is_none() || self.outputs.is_empty() {
             return Ok(false);
         }
-        for output in &mut self.outputs {
-            output.backdrop = Some(Backdrop::create(writer, &mut self.router, globals, &output.output, self.namespace)?);
+        if by_pointer {
+            for output in &mut self.outputs {
+                output.backdrop = Some(Backdrop::create(writer, &mut self.router, globals, &output.output, self.namespace)?);
+            }
         }
+        self.dummy_surface = Some(DummySurface::create(writer, &mut self.router, globals, self.namespace)?);
         self.locating = Some(Locating {
             deadline: Instant::now() + LOCATE_TIMEOUT,
-            dummy_surface: Some(DummySurface::create(writer, &mut self.router, globals, self.namespace)?),
+            by_pointer,
         });
         Ok(true)
     }
 
-    pub(super) fn cover_outputs_except(&mut self, writer: &mut WlStreamWriter<'_>, popup_output: &str) -> io::Result<()> {
-        self.end_locating(writer)?;
-        let Some(globals) = &self.globals else {
+    pub(super) fn cover_outputs_except(&mut self, writer: &mut WlStreamWriter<'_>, except_output: &str) -> io::Result<()> {
+        self.locating = None;
+        self.destroy_dummy_surface(writer)?;
+        self.uncovered_output = self
+            .outputs
+            .iter()
+            .find(|o| o.name.as_deref() == Some(except_output))
+            .map(|o| o.global_name);
+        // Backdrops only report pointer clicks: without a pointer they only swallow touches.
+        let (Some(globals), Some(_)) = (&self.globals, &self.pointer) else {
             return Ok(());
         };
-        self.popup_output = None;
+        let mut created = false;
         for output in &mut self.outputs {
-            if output.name.as_deref() == Some(popup_output) {
-                self.popup_output = Some(output.global_name);
+            if Some(output.global_name) == self.uncovered_output {
                 if let Some(backdrop) = output.backdrop.take() {
                     backdrop.destroy(writer, &mut self.router)?;
                 }
-            // An output without its name yet could be the popup's, so it stays uncovered.
+            // An output without its name yet could be the excepted one, so it stays uncovered.
             } else if output.backdrop.is_none() && output.name.is_some() {
                 output.backdrop = Some(Backdrop::create(writer, &mut self.router, globals, &output.output, self.namespace)?);
+                created = true;
             }
+        }
+        // Mapped after the new backdrops, so the one under a still pointer gets its enter. One connection, so in order.
+        if created {
+            self.dummy_surface = Some(DummySurface::create(writer, &mut self.router, globals, self.namespace)?);
+        }
+        Ok(())
+    }
+
+    // A dummy surface mapped after the caller's surface, so whatever surface is under a still pointer gets its enter.
+    pub(super) fn recheck_pointer_focus(&mut self, writer: &mut WlStreamWriter<'_>) -> io::Result<()> {
+        if self.locating.is_some() {
+            return Ok(());
+        }
+        self.destroy_dummy_surface(writer)?;
+        if let Some(globals) = &self.globals
+            && self.pointer.is_some()
+        {
+            self.dummy_surface = Some(DummySurface::create(writer, &mut self.router, globals, self.namespace)?);
         }
         Ok(())
     }
 
     pub(super) fn hide(&mut self, writer: &mut WlStreamWriter<'_>) -> io::Result<()> {
-        self.end_locating(writer)?;
+        self.locating = None;
+        self.destroy_dummy_surface(writer)?;
         for output in &mut self.outputs {
             if let Some(backdrop) = output.backdrop.take() {
                 backdrop.destroy(writer, &mut self.router)?;
             }
         }
         self.focus = None;
-        self.popup_output = None;
+        self.uncovered_output = None;
         Ok(())
     }
 
-    pub(super) fn on_timeout(&mut self, writer: &mut WlStreamWriter<'_>, now: Instant) -> io::Result<Option<WlPointerSessionEvent>> {
+    pub(super) fn on_timeout(&mut self, now: Instant) -> Option<WlPointerSessionEvent> {
         let Some(locating) = &self.locating else {
-            return Ok(None);
+            return None;
         };
         if now < locating.deadline {
-            return Ok(None);
+            return None;
         }
-        let output = locating
+        Some(self.place_at_dummy_output())
+    }
+
+    fn place_at_dummy_output(&mut self) -> WlPointerSessionEvent {
+        let output = self
             .dummy_surface
             .as_ref()
             .and_then(|dummy| dummy.output)
             .and_then(|id| self.outputs.iter().find(|o| o.output.local_id == id))
             .and_then(|o| o.name.clone());
-        self.end_locating(writer)?;
-        Ok(Some(WlPointerSessionEvent::Placement { output, pointer: None }))
+        self.locating = None;
+        WlPointerSessionEvent::Placement { output, pointer: None }
     }
 
-    fn handle_pointer_event(&mut self, writer: &mut WlStreamWriter<'_>, event: PointerEvent) -> io::Result<Option<WlPointerSessionEvent>> {
+    fn handle_pointer_event(&mut self, event: PointerEvent) -> Option<WlPointerSessionEvent> {
         match event {
             PointerEvent::Enter { surface, x, y } => {
                 self.focus = Some(surface);
-                if self.locating.is_none() {
-                    return Ok(None);
-                }
-                let Some(output) = self.backdrop_output(surface) else {
-                    return Ok(None);
-                };
-                let output = output.name.clone();
-                self.end_locating(writer)?;
-                Ok(Some(WlPointerSessionEvent::Placement {
+                // Only while locating, and only a backdrop's enter is a placement.
+                let output = self.locating.as_ref().and(self.backdrop_output(surface))?.name.clone();
+                self.locating = None;
+                Some(WlPointerSessionEvent::Placement {
                     output,
                     pointer: Some((x, y)),
-                }))
+                })
             }
             PointerEvent::Leave => {
                 self.focus = None;
-                Ok(None)
+                None
             }
-            // While locating, the popup is not shown yet.
+            // While locating, every output is covered: there is no outside yet.
             PointerEvent::Button { pressed: true }
                 if self.locating.is_none() && self.focus.is_some_and(|surface| self.backdrop_output(surface).is_some()) =>
             {
-                Ok(Some(WlPointerSessionEvent::ClickedOutside))
+                Some(WlPointerSessionEvent::ClickedOutside)
             }
-            PointerEvent::Button { .. } | PointerEvent::Other => Ok(None),
+            PointerEvent::Button { .. } | PointerEvent::Other => None,
         }
     }
 
@@ -292,16 +346,14 @@ impl PointerState {
                 }
             }
             (LayerSurfaceEvent::Configure { serial, .. }, None) => {
-                if let Some(dummy) = self.locating.as_mut().and_then(|locating| locating.dummy_surface.as_mut())
+                if let Some(dummy) = &mut self.dummy_surface
                     && dummy.layer.local_id == id
                 {
                     dummy.serial = Some(serial);
                 }
             }
             (LayerSurfaceEvent::Closed, None) => {
-                if let Some(locating) = &mut self.locating
-                    && let Some(dummy) = locating.dummy_surface.take_if(|dummy| dummy.layer.local_id == id)
-                {
+                if let Some(dummy) = self.dummy_surface.take_if(|dummy| dummy.layer.local_id == id) {
                     dummy.destroy(writer, &mut self.router)?;
                 }
             }
@@ -334,7 +386,7 @@ impl PointerState {
         if let Some(backdrop) = output.backdrop {
             backdrop.destroy(writer, &mut self.router)?;
         }
-        if let Some(dummy) = self.dummy_surface_mut()
+        if let Some(dummy) = self.dummy_surface.as_mut()
             && dummy.output == Some(output.output.local_id)
         {
             dummy.output = None;
@@ -342,15 +394,15 @@ impl PointerState {
         output.output.release(writer.get_writer(), &mut self.router)?;
         // The removed backdrop may have been the last one the dummy surface waited for.
         self.map_dummy_surface_when_ready(writer)?;
-        if self.popup_output == Some(global_name) {
-            self.popup_output = None;
-            return Ok(Some(WlPointerSessionEvent::PopupOutputRemoved));
+        if self.uncovered_output == Some(global_name) {
+            self.uncovered_output = None;
+            return Ok(Some(WlPointerSessionEvent::UncoveredOutputRemoved));
         }
         Ok(None)
     }
 
-    fn end_locating(&mut self, writer: &mut WlStreamWriter<'_>) -> io::Result<()> {
-        if let Some(dummy) = self.locating.take().and_then(|locating| locating.dummy_surface) {
+    fn destroy_dummy_surface(&mut self, writer: &mut WlStreamWriter<'_>) -> io::Result<()> {
+        if let Some(dummy) = self.dummy_surface.take() {
             dummy.destroy(writer, &mut self.router)?;
         }
         Ok(())
@@ -358,17 +410,13 @@ impl PointerState {
 
     // The dummy surface maps last, so its map makes the compositor send the pointer enter to the backdrop under the pointer.
     fn map_dummy_surface_when_ready(&mut self, writer: &mut WlStreamWriter<'_>) -> io::Result<()> {
-        let (Some(globals), Some(dummy)) = (&self.globals, self.locating.as_mut().and_then(|l| l.dummy_surface.as_mut())) else {
+        let (Some(globals), Some(dummy)) = (&self.globals, self.dummy_surface.as_mut()) else {
             return Ok(());
         };
         if self.outputs.iter().any(|o| o.backdrop.as_ref().is_some_and(|b| !b.mapped)) {
             return Ok(());
         }
         dummy.map(writer, &globals.pixel)
-    }
-
-    fn dummy_surface_mut(&mut self) -> Option<&mut DummySurface> {
-        self.locating.as_mut().and_then(|locating| locating.dummy_surface.as_mut())
     }
 
     fn backdrop_output(&self, surface: u32) -> Option<&Output> {

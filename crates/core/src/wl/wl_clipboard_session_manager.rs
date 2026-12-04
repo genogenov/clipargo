@@ -246,7 +246,8 @@ impl WlSessionManager {
             | WlInterface::ZwlrLayerShell
             | WlInterface::LayerSurface
             | WlInterface::Output
-            | WlInterface::Pointer => Err(Error::other(format!("{interface:?} is not used on the data control connection"))),
+            | WlInterface::Pointer
+            | WlInterface::Region => Err(Error::other(format!("{interface:?} is not used on the data control connection"))),
             WlInterface::ExtDataControlManager => Ok(None),
             WlInterface::ZwlrDataControlManager => Ok(None),
             WlInterface::DataDeviceManager => Ok(None),

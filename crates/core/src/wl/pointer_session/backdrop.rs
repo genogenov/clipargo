@@ -48,7 +48,7 @@ impl Backdrop {
         })
     }
 
-    // Every configure is answered: sway sends several per show and settles only when each is acked.
+    // Every configure is answered: sway sends several per surface and settles only when each is acked.
     pub(super) fn configure(&mut self, writer: &mut WlStreamWriter<'_>, pixel: &WlBuffer, serial: u32, width: u32, height: u32) -> io::Result<()> {
         // A zero size would be a viewporter protocol error, so such a configure is left unanswered.
         let (Ok(width @ 1..), Ok(height @ 1..)) = (i32::try_from(width), i32::try_from(height)) else {

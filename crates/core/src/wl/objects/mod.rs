@@ -50,6 +50,7 @@ pub enum WlInterface {
     LayerSurface,
     Output,
     Pointer,
+    Region,
 }
 
 pub trait WlGlobal: WlObject {

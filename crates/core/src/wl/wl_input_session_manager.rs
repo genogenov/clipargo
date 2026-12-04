@@ -299,7 +299,8 @@ impl InputState {
             | WlInterface::ZwlrLayerShell
             | WlInterface::LayerSurface
             | WlInterface::Output
-            | WlInterface::Pointer => Err(Error::other(format!("{interface:?} is not used on the input connection"))),
+            | WlInterface::Pointer
+            | WlInterface::Region => Err(Error::other(format!("{interface:?} is not used on the input connection"))),
         }
     }
 

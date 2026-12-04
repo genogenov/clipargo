@@ -12,11 +12,14 @@ use crate::{
 
 #[derive(Debug)]
 pub enum WlPointerSessionEvent {
-    // The output the pointer is on, with the pointer in that output's logical coordinates. When no pointer
-    // enter comes in time: the output the compositor picked, if it told, and no pointer.
+    // The output the pointer is on, with the pointer in that output's logical coordinates. From "locate_output", or
+    // when no pointer enter comes in time: the output the compositor picks for a surface created without one, if it
+    // told, and no pointer.
     Placement { output: Option<Box<str>>, pointer: Option<(f64, f64)> },
+    // A pointer press on a backdrop.
     ClickedOutside,
-    PopupOutputRemoved,
+    // The output "cover_outputs_except" left uncovered went away.
+    UncoveredOutputRemoved,
 }
 
 pub struct WlPointerSession {
@@ -54,10 +57,25 @@ impl WlPointerSession {
         self.state.locate_pointer(&mut writer)
     }
 
-    // Backdrops on every output but the popup's, so a click anywhere else closes the popup.
+    // Like "locate_pointer", but for the output the compositor picks for a surface created without one: no
+    // backdrops, and the "Placement" carries no pointer.
+    pub fn locate_output(&mut self) -> io::Result<bool> {
+        let (_, mut writer) = self.stream.split();
+        self.state.locate_output(&mut writer)
+    }
+
+    // Backdrops on every output but the given one, so a click on any other output is reported. Call it before
+    // mapping a surface on the given output: a backdrop mapped later on that output would be above it.
     pub fn cover_outputs_except(&mut self, except_output: &str) -> io::Result<()> {
         let (_, mut writer) = self.stream.split();
         self.state.cover_outputs_except(&mut writer, except_output)
+    }
+
+    // Makes the compositor re-check the surface under a still pointer. Call it once a surface of yours has mapped
+    // under the pointer, so its first click works without motion.
+    pub fn recheck_pointer_focus(&mut self) -> io::Result<()> {
+        let (_, mut writer) = self.stream.split();
+        self.state.recheck_pointer_focus(&mut writer)
     }
 
     pub fn hide(&mut self) -> io::Result<()> {
@@ -77,9 +95,8 @@ impl WlPointerSession {
         self.state.next_deadline()
     }
 
-    pub fn on_timeout(&mut self, now: Instant) -> io::Result<Option<WlPointerSessionEvent>> {
-        let (_, mut writer) = self.stream.split();
-        self.state.on_timeout(&mut writer, now)
+    pub fn on_timeout(&mut self, now: Instant) -> Option<WlPointerSessionEvent> {
+        self.state.on_timeout(now)
     }
 
     pub fn flush(&mut self) -> io::Result<usize> {
