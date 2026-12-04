@@ -228,9 +228,7 @@ tooltip {
     background: alpha(var(--clipleaf-fg-color), 0.08);
 }
 
-/* Dimmed, never hidden by opacity 0: an invisible button still takes the click. */
 .clipleaf-item-button {
-    opacity: 0.5;
     margin-left: 6px;
     padding: 2px;
     min-height: 0;
@@ -241,14 +239,8 @@ tooltip {
     color: var(--clipleaf-dim-fg-color);
 }
 
-.clipleaf-list row:hover .clipleaf-item-button,
-.clipleaf-list row:selected .clipleaf-item-button {
-    opacity: 1;
-}
-
 .clipleaf-pin-button:hover,
 .clipleaf-item.pinned .clipleaf-pin-button {
-    opacity: 1;
     color: var(--clipleaf-accent-color);
 }
 

@@ -96,6 +96,14 @@ mod tests {
     }
 
     #[test]
+    fn position_is_read_and_defaults_to_the_pointer() {
+        assert_eq!(Config::default().position, Position::Pointer);
+        assert_eq!(parse_text("position = \"center\"\n").unwrap().position, Position::Center);
+        assert_eq!(parse_text("position = \"pointer\"\n").unwrap().position, Position::Pointer);
+        assert_eq!(parse_text("auto_paste = true\n").unwrap().position, Position::Pointer);
+    }
+
+    #[test]
     fn an_invalid_file_is_an_error_that_shows_the_line_and_the_reason() {
         let cases = [
             (
@@ -106,6 +114,7 @@ mod tests {
             ("auto_paste = true\nautopaste = false\n", "line 2: autopaste = false", "unknown field"),
             ("renderer = \"metal\"\n", "line 1: renderer = \"metal\"", "unknown variant"),
             ("search_mode = \"fuzzy\"\n", "line 1: search_mode = \"fuzzy\"", "unknown variant"),
+            ("position = \"corner\"\n", "line 1: position = \"corner\"", "unknown variant"),
             ("[rows]\nthumb_height = \"big\"\n", "line 2: thumb_height = \"big\"", ""),
             ("auto_paste = \n", "line 1: auto_paste =", ""),
         ];

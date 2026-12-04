@@ -53,7 +53,7 @@ Inspired by [wl-clipboard](https://github.com/bugaevc/wl-clipboard).
   - [x] The whole history however large it is, in pages of 100
   - [x] Live updates while open
   - [x] Pin, delete and clear: pinned entries on top, keyboard shortcuts, a confirmation before clearing
-  - [ ] Open centered or at the mouse pointer
+  - [x] Open centered or at the mouse pointer
   - [ ] Switch between an entry's types (text, image, files) and restore only the one shown
   - [x] Documented CSS classes, states and colour variables
   - [ ] Live reload of `style.css`
@@ -178,6 +178,7 @@ Settings go in `config.toml` next to `style.css` (same lookup as the daemon's, u
 
 ```toml
 auto_paste = true        # also the button in the pop-up
+position = "pointer"     # or "center": on the monitor the compositor picks
 renderer = "gl"          # "cairo", "vulkan", or "auto" for GTK's pick; GSK_RENDERER wins
 search_mode = "literal"  # or "all_words": every word anywhere, in any order
 
@@ -186,6 +187,8 @@ text_lines = 7
 text_chars = 700
 thumb_height = 200
 ```
+
+With `position = "pointer"` the pop-up opens with its top-left corner at the mouse pointer, on the pointer's monitor. It needs `zwlr_layer_shell_v1` and `wl_output` version 4. If the compositor doesn't report the pointer within 20 ms (for example while sway's or niri's hide-when-typing option hides it), the pop-up opens centered; without `zwlr_layer_shell_v1` (GNOME) it always opens centered. A click beside the card or Esc closes it; a click on another monitor goes to the app there. Hyprland fades layer surfaces in by default: a layer rule for the namespace `clipleaf-default-gui` turns that off.
 
 Styles can be overridden in `$XDG_CONFIG_HOME/clipleaf-default-gui/style.css` (or `~/.config/clipleaf-default-gui/style.css`): see [crates/gui/STYLING.md](crates/gui/STYLING.md) for the class names, states and colour variables.
 
