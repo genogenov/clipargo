@@ -23,7 +23,7 @@ pub use wl::{
         wl_seat::WlSeat,
         wl_virtual_keyboard::KeyState,
     },
-    pointer_session::wl_pointer_session_manager::{WlPointerSession, WlPointerSessionEvent},
+    pointer_session::wl_pointer_session_manager::{WlPointerPlacement, WlPointerSession},
     wl_buffered_stream::WlBufferedStream,
     wl_clipboard_session_manager::{WlSessionEvent, WlSessionManager},
     wl_input_session_manager::{KeyStep, WlInputSession, WlInputSessionEvent},

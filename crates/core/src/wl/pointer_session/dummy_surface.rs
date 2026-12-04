@@ -15,7 +15,7 @@ use crate::{
 
 // A 1x1 transparent surface that only makes the compositor tell us things, without the user moving the pointer.
 // Created without an output, it lands where the compositor puts any surface created without one, and its
-// wl_surface.enter names that output: the answer of "locate_output", and the fallback when no pointer enter comes.
+// wl_surface.enter names that output: the fallback placement when no pointer enter comes.
 // wlroots sends wl_pointer.enter when it re-checks which surface is under the cursor, and it does that on every
 // layer surface map. But a surface's own map runs that check before the surface has a size, so the surface
 // under a still pointer gets no enter. A later map runs the check again: this surface's, mapped after every

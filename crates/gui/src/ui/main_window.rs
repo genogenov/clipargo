@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clipleaf_core::{WlPointerSession, WlPointerSessionEvent, log_error, log_info};
+use clipleaf_core::{WlPointerPlacement, WlPointerSession, log_error, log_info};
 use clipleaf_default_gui::GuiCommand;
 use clipleaf_ipc::protocol::v1::models::Paste;
 use gtk4::{
@@ -33,7 +33,7 @@ use crate::{
 };
 
 const NAMESPACE: &str = "clipleaf-default-gui";
-const BACKDROP_NAMESPACE: &str = "clipleaf-default-gui-backdrop";
+const BACKDROP_NAMESPACE: &str = "clipleaf-pointer-probe";
 
 #[derive(Clone, Copy)]
 enum CardTarget {
@@ -67,7 +67,7 @@ pub struct MainWindow {
     history_key_held: Cell<Option<u32>>,
     stage: gtk4::Overlay,
     card_target: Rc<Cell<CardTarget>>,
-    // finds the pointer and catches clicks on the other outputs - None: the popup works without both
+    // finds the pointer and makes a still pointer's first click reach the popup - None: the popup works without both
     pointer_session: RefCell<Option<WlPointerSession>>,
     pointer_source: Cell<Option<glib::SourceId>>,
     // waiting for the pointer's position before presenting
@@ -287,8 +287,8 @@ impl MainWindow {
         main
     }
 
-    // Without it (no layer shell, no wl_output version 4, or any error) the popup opens centered and only clicks
-    // on its own output close it.
+    // Without it (no layer shell, no wl_output version 4, or any error) the popup opens centered, and a first click
+    // on it may need the pointer to move.
     pub fn start_pointer_session(self: &Rc<Self>) {
         let session = match WlPointerSession::connect_from_env(BACKDROP_NAMESPACE) {
             Ok(session) => session,
@@ -305,30 +305,21 @@ impl MainWindow {
     }
 
     fn drain_pointer_events(&self) {
-        while let Some(Some(event)) = self.with_pointer_session(|s| s.try_next_event()) {
-            self.on_pointer_event(event);
+        while let Some(Some(placement)) = self.with_pointer_session(|s| s.try_next_event()) {
+            self.on_placement(placement);
         }
     }
 
-    fn on_pointer_event(&self, event: WlPointerSessionEvent) {
-        match event {
-            WlPointerSessionEvent::Placement { output, pointer } => {
-                if self.placing.get() {
-                    self.place(output.as_deref(), pointer);
-                }
-            }
-            WlPointerSessionEvent::ClickedOutside | WlPointerSessionEvent::UncoveredOutputRemoved => {
-                if self.win.is_visible() {
-                    self.hide();
-                }
-            }
+    fn on_placement(&self, placement: WlPointerPlacement) {
+        if self.placing.get() {
+            self.place(placement.output.as_deref(), placement.pointer);
         }
     }
 
     fn on_pointer_timeout(self: &Rc<Self>) {
-        let event = self.pointer_session.borrow_mut().as_mut().map(|s| s.on_timeout(Instant::now()));
-        match event {
-            Some(Some(event)) => self.on_pointer_event(event),
+        let placement = self.pointer_session.borrow_mut().as_mut().map(|s| s.on_timeout(Instant::now()));
+        match placement {
+            Some(Some(placement)) => self.on_placement(placement),
             // woken before the deadline, or a newer show's deadline is later
             Some(None) if self.placing.get() => self.arm_pointer_timeout(),
             _ => {}
@@ -464,7 +455,8 @@ impl MainWindow {
 
     pub fn on_restored(&self, restore_successful: bool) {
         self.restore_pending.set(false);
-        if !restore_successful {
+        // a newer show is already looking for its output: the reply belongs to the hidden pop-up before it
+        if !restore_successful || self.placing.get() {
             return;
         }
         // Read while the pop-up still has the keyboard focus.
@@ -544,14 +536,12 @@ impl MainWindow {
         }
     }
 
-    // True: the popup is presented when its output is found, at the latest at the session's deadline.
+    // True: the popup is presented when the pointer is found, at the latest at the session's deadline.
     fn locate(self: &Rc<Self>) -> bool {
-        let position = self.config.borrow().position;
-        let located = self.with_pointer_session(|s| match position {
-            Position::Center => s.locate_output(),
-            Position::Pointer => s.locate_pointer(),
-        });
-        if located != Some(true) {
+        if self.config.borrow().position == Position::Center {
+            return false;
+        }
+        if self.with_pointer_session(|s| s.locate_pointer()) != Some(true) {
             return false;
         }
         self.placing.set(true);
@@ -568,12 +558,8 @@ impl MainWindow {
             _ => CardTarget::Center,
         });
         self.win.set_monitor(monitor.as_ref());
-        // Before the popup maps, so no backdrop is ever above it. Without a known output, the popup's can't be told
-        // apart: no backdrops, and only clicks on its own output close it.
-        match (output, &monitor) {
-            (Some(name), Some(_)) => self.with_pointer_session(|s| s.cover_outputs_except(name)),
-            _ => self.with_pointer_session(|s| s.hide()),
-        };
+        // the pointer's backdrops go before the popup maps, so none can take its input
+        self.with_pointer_session(|s| s.hide());
         self.recheck_pending.set(true);
         self.stage.queue_allocate();
         self.present();
@@ -672,9 +658,9 @@ fn monitor_by_connector(display: &gdk::Display, connector: &str) -> Option<gdk::
 
 fn log_pointer_session_end(err: &io::Error) {
     if err.kind() == io::ErrorKind::Unsupported {
-        log_info!("Opening at the pointer and closing on clicks on other outputs are off: {err}");
+        log_info!("Opening at the pointer is off: {err}");
     } else {
-        log_error!("Opening at the pointer and closing on clicks on other outputs stopped: {err}");
+        log_error!("Opening at the pointer stopped: {err}");
     }
 }
 

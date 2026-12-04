@@ -57,14 +57,14 @@ fn unknown_globals_are_skipped_and_the_known_ones_are_still_bound() {
 }
 
 #[test]
-fn when_a_global_is_advertised_twice_the_last_one_is_bound() {
+fn when_a_global_is_advertised_twice_the_first_one_is_bound() {
     let bound = initialize_with(&[
         global(1, "wl_seat", 1),
         global(54, "ext_data_control_manager_v1", 1),
         global(2, "wl_seat", 1),
         global(55, "ext_data_control_manager_v1", 1),
     ]);
-    assert_eq!(bound.unwrap(), (55, 2));
+    assert_eq!(bound.unwrap(), (54, 1));
 }
 
 #[test]

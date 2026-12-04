@@ -151,8 +151,9 @@ impl WlRegistry {
                 .u32()
                 .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "Failed to read version"))?;
 
+            // The first of each: compositors advertise their primary seat ("seat0") first.
             if let Some(known_idx) = KNOWN.iter().position(|k| k.name.bytes == interface_name_slice) {
-                self.found[known_idx] = Some((global_name, version));
+                self.found[known_idx].get_or_insert((global_name, version));
             } else if interface_name_slice == WlOutput::NAME.bytes {
                 return Ok(Some(RegistryEvent::Output(RegistryInterface {
                     global_name,

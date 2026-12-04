@@ -10,7 +10,7 @@
   - WebP thumbnails
   - Tests and benchmarks: copy-to-recorded time, pastes served by the daemon, memory
 - GUI `clipleaf-default-gui`
-  - Open centered or at the mouse pointer, and close with a click on any monitor
+  - Open centered or at the mouse pointer
   - Daemon status (entry count, history limit) in the pop-up
   - Restart into a changed `config.toml` on its own
   - Live reload of `style.css` (re-measure the pages row height, taken at realize)
@@ -30,6 +30,7 @@
   - `--file`: copy files the way a file manager does, so they paste into Nautilus, Dolphin or an upload dialog
   - MIME type inferred from the input
   - Several pastes at once
+- Multiple seats: `--seat` for `copy` and `paste`, `seat` in the daemon and GUI configs (the first seat by default)
 - Trim the public API of `clipleaf-core` to what the tools use
 - Configuration reference: every daemon and GUI setting, its range and why, in its own file
 - Packaging for the major distros

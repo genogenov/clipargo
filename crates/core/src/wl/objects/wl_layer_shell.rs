@@ -33,7 +33,6 @@ wl_enum! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Layer {
-    Background = 0,
     Overlay = 3,
 }
 

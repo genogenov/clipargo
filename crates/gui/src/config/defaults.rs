@@ -19,7 +19,7 @@ impl Default for Config {
             renderer: Renderer::Gl,
             search_mode: MatchMode::Literal,
             rows: RowLimits::default(),
-            position: Position::Center,
+            position: Position::Pointer,
             load_error: None,
             user_config_path: None,
             source_path: None,

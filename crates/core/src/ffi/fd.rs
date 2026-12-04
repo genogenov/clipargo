@@ -18,7 +18,7 @@ pub fn resize_pipe(fd: BorrowedFd, size: i32) -> io::Result<usize> {
     Err(io::Error::last_os_error())
 }
 
-/// An anonymous in-memory file. Without MFD_NOEXEC_SEAL, which kernels before 6.3 reject; with vm.memfd_noexec set the kernel seals it anyway.
+/// An anonymous in-memory file. Without MFD_NOEXEC_SEAL, which kernels before 6.3 reject; with vm.memfd_noexec set, kernels from 6.6 (and fixed 6.3-6.5) seal it anyway.
 pub fn memfd(name: &CStr) -> io::Result<File> {
     // SAFETY: name is a NUL-terminated string that outlives the call.
     let fd = unsafe { memfd_create(name.as_ptr(), MFD_CLOEXEC) };

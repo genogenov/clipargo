@@ -40,38 +40,24 @@ wl_enum! {
     }
 }
 
-const BUTTON_STATE_PRESSED: u32 = 1;
-
 pub enum PointerEvent {
     // x and y are in the surface's coordinates.
     Enter { surface: u32, x: f64, y: f64 },
-    Leave,
-    Button { pressed: bool },
-    // Motion and scrolling are not used.
+    // Leaving, motion, buttons and scrolling are not used.
     Other,
 }
 
 impl WlPointer {
     pub fn parse_message(opcode: u16, buffer: &[u8], _fds: &mut InFdBuffer) -> std::io::Result<PointerEvent> {
-        let mut reader = WlMessageReader::new(buffer);
-        let invalid = |what: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, format!("Failed to read pointer {what}"));
         match opcode {
             ENTER => {
+                let mut reader = WlMessageReader::new(buffer);
                 let (Some(_serial), Some(surface), Some(x), Some(y)) = (reader.u32(), reader.u32(), reader.fixed(), reader.fixed()) else {
-                    return Err(invalid("enter"));
+                    return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Failed to read pointer enter"));
                 };
                 Ok(PointerEvent::Enter { surface, x, y })
             }
-            LEAVE => Ok(PointerEvent::Leave),
-            BUTTON => {
-                let (Some(_serial), Some(_time), Some(_button), Some(state)) = (reader.u32(), reader.u32(), reader.u32(), reader.u32()) else {
-                    return Err(invalid("button"));
-                };
-                Ok(PointerEvent::Button {
-                    pressed: state == BUTTON_STATE_PRESSED,
-                })
-            }
-            MOTION | AXIS => Ok(PointerEvent::Other),
+            LEAVE | MOTION | BUTTON | AXIS => Ok(PointerEvent::Other),
             _ => Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 format!("Unknown opcode: {}", opcode),

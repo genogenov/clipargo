@@ -15,7 +15,7 @@ use crate::{
     },
 };
 
-// A transparent full-output surface above everything that turns clicks on the output into "ClickedOutside".
+// A transparent full-output surface above everything: the pointer's enter on it tells where the pointer is.
 pub(super) struct Backdrop {
     pub(super) surface: WlSurface,
     viewport: WlViewport,

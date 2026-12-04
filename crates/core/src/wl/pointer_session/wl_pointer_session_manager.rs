@@ -10,16 +10,12 @@ use crate::{
     wl::{pointer_session::pointer_state::PointerState, wl_message_router::Route},
 };
 
+// The output the pointer is on, with the pointer in that output's logical coordinates. When no pointer enter comes
+// in time: the output the compositor picks for a surface created without one, if it told, and no pointer.
 #[derive(Debug)]
-pub enum WlPointerSessionEvent {
-    // The output the pointer is on, with the pointer in that output's logical coordinates. From "locate_output", or
-    // when no pointer enter comes in time: the output the compositor picks for a surface created without one, if it
-    // told, and no pointer.
-    Placement { output: Option<Box<str>>, pointer: Option<(f64, f64)> },
-    // A pointer press on a backdrop.
-    ClickedOutside,
-    // The output "cover_outputs_except" left uncovered went away.
-    UncoveredOutputRemoved,
+pub struct WlPointerPlacement {
+    pub output: Option<Box<str>>,
+    pub pointer: Option<(f64, f64)>,
 }
 
 pub struct WlPointerSession {
@@ -50,25 +46,12 @@ impl WlPointerSession {
         })
     }
 
-    // Covers every output with a backdrop to learn where the pointer is. True: a "Placement" follows, at the
-    // latest from "on_timeout". False: nothing to locate with (setup not done, no pointer, no outputs).
+    // Covers every output with a backdrop to learn where the pointer is. True: a placement follows, at the latest
+    // from "on_timeout". False: nothing to locate with (setup not done, no pointer, no outputs). "hide" removes the
+    // backdrops: call it before mapping a surface of yours, or a backdrop could take its input.
     pub fn locate_pointer(&mut self) -> io::Result<bool> {
         let (_, mut writer) = self.stream.split();
         self.state.locate_pointer(&mut writer)
-    }
-
-    // Like "locate_pointer", but for the output the compositor picks for a surface created without one: no
-    // backdrops, and the "Placement" carries no pointer.
-    pub fn locate_output(&mut self) -> io::Result<bool> {
-        let (_, mut writer) = self.stream.split();
-        self.state.locate_output(&mut writer)
-    }
-
-    // Backdrops on every output but the given one, so a click on any other output is reported. Call it before
-    // mapping a surface on the given output: a backdrop mapped later on that output would be above it.
-    pub fn cover_outputs_except(&mut self, except_output: &str) -> io::Result<()> {
-        let (_, mut writer) = self.stream.split();
-        self.state.cover_outputs_except(&mut writer, except_output)
     }
 
     // Makes the compositor re-check the surface under a still pointer. Call it once a surface of yours has mapped
@@ -83,7 +66,7 @@ impl WlPointerSession {
         self.state.hide(&mut writer)
     }
 
-    pub fn try_next_event(&mut self) -> io::Result<Option<WlPointerSessionEvent>> {
+    pub fn try_next_event(&mut self) -> io::Result<Option<WlPointerPlacement>> {
         match Self::read_event(&mut self.stream, &mut self.state) {
             Ok(ev) => Ok(Some(ev)),
             Err(err) if err.kind() == ErrorKind::WouldBlock => Ok(None),
@@ -95,7 +78,7 @@ impl WlPointerSession {
         self.state.next_deadline()
     }
 
-    pub fn on_timeout(&mut self, now: Instant) -> Option<WlPointerSessionEvent> {
+    pub fn on_timeout(&mut self, now: Instant) -> Option<WlPointerPlacement> {
         self.state.on_timeout(now)
     }
 
@@ -103,11 +86,7 @@ impl WlPointerSession {
         self.stream.write()
     }
 
-    pub fn has_pending_writes(&self) -> bool {
-        self.stream.has_pending_writes()
-    }
-
-    fn read_event(stream: &mut WlBufferedStream, state: &mut PointerState) -> io::Result<WlPointerSessionEvent> {
+    fn read_event(stream: &mut WlBufferedStream, state: &mut PointerState) -> io::Result<WlPointerPlacement> {
         let (mut reader, mut writer) = stream.split();
         loop {
             let msg = reader.read_next_message(ReadMode::NonBlock)?;
