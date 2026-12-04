@@ -13,8 +13,8 @@ use clipleaf_ipc::{
     protocol::{
         handshake::ErrorCode,
         v1::models::{
-            Clear, ClearReply, Delete, DeleteReply, EntrySummary, Event, EventSelection, Formats, List, ListReply, Pin, PinReply, Removed, Restore,
-            Selection, SelectionChanged, Subscribe,
+            Clear, ClearReply, Delete, DeleteReply, EntrySummary, Event, EventSelection, List, ListReply, Pin, PinReply, Removed, Restore, Selection,
+            SelectionChanged, Subscribe,
         },
     },
 };
@@ -72,8 +72,7 @@ fn restore(client: &mut Client, id: u64) {
         .call(&Restore {
             id,
             selection: Selection::Clipboard,
-            formats: Formats::All,
-            mime: None,
+            kind: None,
         })
         .expect("Restore");
 }

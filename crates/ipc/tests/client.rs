@@ -550,8 +550,7 @@ fn every_request_type_reaches_the_daemon_with_its_type() {
     let _ = c.call(&Restore {
         id: 1,
         selection: Selection::Both,
-        formats: Formats::All,
-        mime: None,
+        kind: None,
     });
     let _ = c.call(&Pin { id: 1, pinned: false });
     let _ = c.call(&Delete { id: 1 });

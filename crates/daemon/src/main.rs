@@ -27,7 +27,7 @@ use std::{
 };
 
 use clipleaf_core::{
-    WlBufferedStream, WlSessionEvent, WlSessionManager,
+    ContentKind, WlBufferedStream, WlSessionEvent, WlSessionManager,
     ffi::{
         event_fd::EventFd,
         poll::{PollEvents, PollFd, poll},
@@ -288,7 +288,7 @@ impl Daemon {
         let mut entries_removed = false;
         while let Some(req) = self.ipc_requests.try_next() {
             match req {
-                IpcRequest::Restore { id, reply } => self.restore_entry(id, reply),
+                IpcRequest::Restore { id, kind, reply } => self.restore_entry(id, kind, reply),
                 IpcRequest::Paste { req, reply } => self.paste.request(&mut self.session, req, reply),
                 IpcRequest::EntriesRemoved => entries_removed = true,
             }
@@ -301,7 +301,7 @@ impl Daemon {
 
     /// Explicit restore (IPC): own the clipboard with entry "id", then hand the reply to the index,
     /// which sends it after publishing the Touch.
-    fn restore_entry(&mut self, id: u64, reply: ReplyWaitHandle<Restore>) {
+    fn restore_entry(&mut self, id: u64, kind: Option<ContentKind>, reply: ReplyWaitHandle<Restore>) {
         let entry = self.snapshot.get_clone().items.iter().find(|i| i.entry.id == id).map(|i| i.entry.clone());
         let Some(entry) = entry else {
             let _ = reply.signal_reply(Err(ErrorReply {
@@ -310,11 +310,20 @@ impl Daemon {
             }));
             return;
         };
+        if let Some(kind) = kind
+            && !entry.types.iter().any(|t| ContentKind::from_mime(&t.mime) == Some(kind))
+        {
+            let _ = reply.signal_reply(Err(ErrorReply {
+                code: ErrorCode::NotFound,
+                message: format!("entry {id} has no {kind:?} type"),
+            }));
+            return;
+        }
 
         // the user's pick wins over a pending restore-on-clear and over the running fetch.
         self.pending_main_restore = None;
         self.pending_main_fetch = None;
-        if let Err(e) = self.data_owner.restore(&mut self.session, entry, false) {
+        if let Err(e) = self.data_owner.restore(&mut self.session, entry, kind, false) {
             log_error!("Failed to restore entry {id}: {e}");
             let _ = reply.signal_reply(Err(ErrorReply {
                 code: ErrorCode::Internal,
@@ -346,7 +355,7 @@ impl Daemon {
                 && !in_history(owned)
             {
                 match snapshot.items.first().filter(|_| self.restore_on_clear) {
-                    Some(latest) => match self.data_owner.restore(&mut self.session, latest.entry.clone(), is_primary) {
+                    Some(latest) => match self.data_owner.restore(&mut self.session, latest.entry.clone(), None, is_primary) {
                         Ok(()) => self.selection.set(is_primary, Some(latest.entry.id)),
                         Err(e) => {
                             log_error!("Failed to restore the latest entry after a removal: {e}");
@@ -379,7 +388,7 @@ impl Daemon {
         let Some(item) = snapshot.items.first() else {
             return;
         };
-        match self.data_owner.restore(&mut self.session, item.entry.clone(), is_primary) {
+        match self.data_owner.restore(&mut self.session, item.entry.clone(), None, is_primary) {
             Ok(()) => self.selection.set(is_primary, Some(item.entry.id)),
             Err(e) => log_error!("Failed to restore selection to last history entry: {e}"),
         }

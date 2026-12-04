@@ -20,8 +20,7 @@ use clipleaf_ipc::{
     protocol::{
         handshake::ErrorCode,
         v1::models::{
-            EntrySummary, Event, EventSelection, Formats, List, ListReply, Restore, Selection, SelectionChanged, Subscribe, SubscribeReply,
-            ThumbState,
+            EntrySummary, Event, EventSelection, List, ListReply, Restore, Selection, SelectionChanged, Subscribe, SubscribeReply, ThumbState,
         },
     },
 };
@@ -494,8 +493,7 @@ fn a_restore_while_a_copy_is_still_being_read_keeps_the_restored_entry_as_the_se
     c.call(&Restore {
         id: picked,
         selection: Selection::Clipboard,
-        formats: Formats::All,
-        mime: None,
+        kind: None,
     })
     .expect("Restore");
     daemon.wait_restore();
@@ -511,8 +509,7 @@ fn a_restore_while_a_copy_is_still_being_read_keeps_the_restored_entry_as_the_se
     match c.call(&Restore {
         id: 999_999,
         selection: Selection::Clipboard,
-        formats: Formats::All,
-        mime: None,
+        kind: None,
     }) {
         Err(ClientError::ResponseError(e)) => assert_eq!(e.code, ErrorCode::NotFound),
         other => panic!("expected not_found, got {other:?}"),

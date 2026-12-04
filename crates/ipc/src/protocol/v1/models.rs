@@ -5,7 +5,7 @@
 //! - v1 fields are required unless marked `#[serde(default)]` or `Option`; fields added later
 //!   are always `Option` or `#[serde(default)]`.
 //! - Enum-like fields are snake_case strings. Fields with a safe meaning for an unknown value have
-//!   a `#[serde(other)]` fallback; `Selection` and `Formats` have none (an unknown value is a
+//!   a `#[serde(other)]` fallback; `Selection` has none (an unknown value is a
 //!   decode error → `bad_request`, never a different action). Events use `EventSelection`, which
 //!   has one (a client skips a `SelectionChanged` for a selection it doesn't know).
 //! - Integers are fixed width (u64 ids/sizes/offsets/times, u32 counts), never usize.
@@ -89,14 +89,6 @@ pub enum SentShortcut {
     Other,
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Formats {
-    All,
-    Text,
-    Mime,
-}
-
 // ---- Nested types ----
 
 /// One history entry as clients see it (List results and events).
@@ -120,8 +112,8 @@ pub struct EntrySummary {
     pub file_op: Option<FileOp>,
 }
 
-/// One stored type of an entry: what a client needs to show it, and its `mime` to restore it
-/// alone (`Restore { formats: Mime, .. }`).
+/// One stored type of an entry: what a client needs to show it, and its `kind` to restore only
+/// the types of that kind (`Restore { kind: Some(..), .. }`).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct TypeSummary {
     pub mime: String,
@@ -202,9 +194,9 @@ pub struct ListReply {
 pub struct Restore {
     pub id: u64,
     pub selection: Selection,
-    pub formats: Formats,
-    /// Required when `formats` is `Mime`.
-    pub mime: Option<String>,
+    /// Restore only the stored types of this kind; None restores all of them.
+    #[serde(default)]
+    pub kind: Option<Kind>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

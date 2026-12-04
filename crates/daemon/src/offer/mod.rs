@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use clipleaf_core::{MimeKind, WlDataControlOffer, WlDataControlSource, WlSessionManager, mime_types::TEXT_MIME_TYPES};
+use clipleaf_core::{ContentKind, Mime, MimeKind, WlDataControlOffer, WlDataControlSource, WlSessionManager, mime_types::TEXT_MIME_TYPES};
 
 use crate::{offer::serve::ServeJob, storage::Entry};
 
@@ -20,6 +20,8 @@ pub const MAX_PENDING_SERVES: usize = 64;
 pub struct OwnSource {
     source: WlDataControlSource,
     entry: Arc<Entry>,
+    /// None: every stored type is offered
+    kind: Option<ContentKind>,
 }
 
 pub struct DataOwner {
@@ -41,13 +43,13 @@ impl DataOwner {
         offer.offered_mime_types().iter().any(|t| *t == self.marker)
     }
 
-    pub fn restore(&mut self, s: &mut WlSessionManager, entry: Arc<Entry>, primary: bool) -> io::Result<()> {
+    pub fn restore(&mut self, s: &mut WlSessionManager, entry: Arc<Entry>, kind: Option<ContentKind>, primary: bool) -> io::Result<()> {
         let source = s.create_data_source()?;
 
         let res = {
             let mut offers = Vec::<&str>::new();
 
-            for t in &entry.types {
+            for t in entry.types.iter().filter(|t| is_offered(&t.mime, kind)) {
                 let mime = t.mime.mime().as_ref();
                 if t.mime.kind() == MimeKind::Text {
                     for t in TEXT_MIME_TYPES.iter() {
@@ -84,7 +86,7 @@ impl DataOwner {
         }
 
         let slot = if primary { &mut self.primary } else { &mut self.clipboard };
-        if let Some(old) = slot.replace(OwnSource { source, entry }) {
+        if let Some(old) = slot.replace(OwnSource { source, entry, kind }) {
             s.destroy_source(old.source)?;
         }
         Ok(())
@@ -132,7 +134,8 @@ impl DataOwner {
         }
         let (source, is_primary) = source?;
         let idx = source.entry.types.iter().position(|x| {
-            x.mime.mime().as_bytes() == mime || (x.mime.kind() == MimeKind::Text && TEXT_MIME_TYPES.iter().any(|a| a.as_bytes() == mime))
+            is_offered(&x.mime, source.kind)
+                && (x.mime.mime().as_bytes() == mime || (x.mime.kind() == MimeKind::Text && TEXT_MIME_TYPES.iter().any(|a| a.as_bytes() == mime)))
         })?;
 
         Some(ServeJob {
@@ -142,4 +145,9 @@ impl DataOwner {
             is_primary,
         })
     }
+}
+
+// the cut marker has no kind of its own: it goes with the file lists
+fn is_offered<T: AsRef<str>>(mime: &Mime<T>, kind: Option<ContentKind>) -> bool {
+    kind.is_none_or(|k| ContentKind::from_mime(mime).map_or(k == ContentKind::File, |c| c == k))
 }

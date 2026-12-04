@@ -7,14 +7,22 @@ use std::{
     },
 };
 
-use clipleaf_core::ffi::event_fd::EventFd;
+use clipleaf_core::{ContentKind, ffi::event_fd::EventFd};
 use clipleaf_ipc::protocol::v1::models::{Paste, Restore};
 
 use crate::ipc::message_handler::ReplyWaitHandle;
 
 pub enum IpcRequest {
-    Restore { id: u64, reply: ReplyWaitHandle<Restore> },
-    Paste { req: Paste, reply: ReplyWaitHandle<Paste> },
+    /// `kind` None: every stored type
+    Restore {
+        id: u64,
+        kind: Option<ContentKind>,
+        reply: ReplyWaitHandle<Restore>,
+    },
+    Paste {
+        req: Paste,
+        reply: ReplyWaitHandle<Paste>,
+    },
     EntriesRemoved,
 }
 

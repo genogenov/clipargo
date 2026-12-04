@@ -116,16 +116,16 @@ Rules, which keep old and new peers compatible:
 
 | Field | Values | Unknown value → |
 |-------|--------|-----------------|
-| `kind` | `text`, `html`, `markdown`, `image`, `file`, `other` | `other` |
+| `kind` | `text`, `html`, `markdown`, `image`, `file`, `password`, `other` | `other` |
 | `file_op` | `copy`, `cut` | `copy` |
 | `thumb.state` | `ready`, `pending`, `unavailable` | `unavailable` |
 | `code` (errors) | see §8 | `generic` |
 | `selection` (requests) | `clipboard`, `primary`, `both` | **no fallback**: `bad_request` |
 | `selection` (`SelectionChanged`) | `clipboard`, `primary` | `other`: the client ignores the event |
-| `formats` | `all`, `text`, `mime` | **no fallback**: `bad_request` |
 
-In requests, `selection` and `formats` choose an action. Guessing on an unknown value would do something
-the client didn't ask for, so the request is rejected instead.
+In requests, `selection` chooses an action. Guessing on an unknown value would do something
+the client didn't ask for, so the request is rejected instead. `kind` in `Restore` keeps its
+`other` fallback: an unknown kind restores the entry's `other` types, or fails with `not_found`.
 
 ## 5. Session
 
@@ -215,13 +215,14 @@ ListReply { entries: [EntrySummary], total: u64, remaining: u64 }
 
 ### `Restore`
 ```
-Restore      { id: u64, selection: "clipboard"|"primary"|"both",
-               formats: "all"|"text"|"mime", mime: string? }
+Restore      { id: u64, selection: "clipboard"|"primary"|"both", kind: kind? }
 RestoreReply {}
 ```
-Makes the daemon offer entry `id` as the selection again. `formats` picks what to offer:
-every stored type, text types only, or the one type named in `mime` (required when
-`formats` is `mime`). The entry moves to the top of the history.
+Makes the daemon offer entry `id` as the selection again. Without `kind` it offers every
+stored type; with it, only the types of that kind (as listed in the entry's `types`): `text`
+also under the standard plain-text names, `file` with the file manager's cut marker. An entry
+with no type of that kind fails with `not_found` and the selection is left as it was. The
+entry moves to the top of the history.
 
 ### `Paste`
 ```

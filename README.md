@@ -54,7 +54,7 @@ Inspired by [wl-clipboard](https://github.com/bugaevc/wl-clipboard).
   - [x] Live updates while open
   - [x] Pin, delete and clear: pinned entries on top, keyboard shortcuts, a confirmation before clearing
   - [x] Open centered or at the mouse pointer
-  - [ ] Switch between an entry's types (text, image, files) and restore only the one shown
+  - [ ] Switch between an entry's types (text, image, files) and restore all of them or only the one shown
   - [x] Documented CSS classes, states and colour variables
   - [ ] Live reload of `style.css`
 - [ ] TUI: the same actions in any terminal

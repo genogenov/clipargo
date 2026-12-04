@@ -124,10 +124,10 @@ impl RequestMessageHandler for HandlerV1 {
             }));
         }
 
-        // TODO: add support for a specific type restore
         // The Wayland thread replies after the restore and the index Touch
         // On a send error the dropped handle replies with Error "internal".
-        if let Err(e) = self.request_sender.send(IpcRequest::Restore { id: req.id, reply }) {
+        let kind = req.kind.map(content_kind);
+        if let Err(e) = self.request_sender.send(IpcRequest::Restore { id: req.id, kind, reply }) {
             log_error!("Failed to queue restore of entry {}: {e}", req.id);
         }
         Ok(())
@@ -209,6 +209,18 @@ impl RequestMessageHandler for HandlerV1 {
                 id,
             }),
         })
+    }
+}
+
+fn content_kind(kind: Kind) -> ContentKind {
+    match kind {
+        Kind::Text => ContentKind::Text,
+        Kind::Html => ContentKind::Html,
+        Kind::Markdown => ContentKind::Markdown,
+        Kind::Image => ContentKind::Image,
+        Kind::File => ContentKind::File,
+        Kind::Password => ContentKind::Password,
+        Kind::Other => ContentKind::Other,
     }
 }
 

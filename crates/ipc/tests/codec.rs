@@ -159,16 +159,8 @@ fn every_message_round_trips() {
         }
     }
     for selection in [Selection::Clipboard, Selection::Primary, Selection::Both] {
-        for formats in [Formats::All, Formats::Text, Formats::Mime] {
-            round_trip(
-                Restore {
-                    id: 1,
-                    selection,
-                    formats,
-                    mime: Some("text/html".into()),
-                },
-                req(R::Restore),
-            );
+        for kind in [None, Some(Kind::Html)] {
+            round_trip(Restore { id: 1, selection, kind }, req(R::Restore));
         }
     }
     round_trip(RestoreReply {}, rep(R::Restore));
@@ -388,8 +380,7 @@ struct RawSelectionChanged {
 struct RawRestore {
     id: u64,
     selection: String,
-    formats: String,
-    mime: Option<String>,
+    kind: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -606,7 +597,7 @@ fn unknown_enum_values_fall_back_where_safe() {
 }
 
 #[test]
-fn unknown_selection_or_formats_is_an_error() {
+fn unknown_selection_is_an_error_and_unknown_kind_is_other() {
     // Events fall back instead: a newer daemon's selection decodes as Other, which a client skips.
     let sel = RawSelectionChanged {
         selection: "secondary".into(),
@@ -622,18 +613,19 @@ fn unknown_selection_or_formats_is_an_error() {
         EventSelection::Clipboard
     );
 
-    let restore = |selection: &str, formats: &str| {
+    let restore = |selection: &str, kind: Option<&str>| {
         decode_body::<Restore>(&body_of(&RawRestore {
             id: 1,
             selection: selection.into(),
-            formats: formats.into(),
-            mime: None,
+            kind: kind.map(Into::into),
         }))
     };
-    assert!(restore("both", "mime").is_ok());
-    assert!(matches!(restore("both", "everything"), Err(ProtocolError::Decode(_))));
-    assert!(matches!(restore("secondary", "all"), Err(ProtocolError::Decode(_))));
-    assert!(matches!(restore("", "all"), Err(ProtocolError::Decode(_))));
+    assert_eq!(restore("both", None).unwrap().kind, None);
+    assert_eq!(restore("both", Some("file")).unwrap().kind, Some(Kind::File));
+    // a kind this daemon doesn't know restores the entry's `other` types
+    assert_eq!(restore("both", Some("video")).unwrap().kind, Some(Kind::Other));
+    assert!(matches!(restore("secondary", None), Err(ProtocolError::Decode(_))));
+    assert!(matches!(restore("", None), Err(ProtocolError::Decode(_))));
 }
 
 // ---- Hostile bodies ----
@@ -718,8 +710,7 @@ fn hostile_bodies_never_panic() {
         &body_of(&Restore {
             id: 1,
             selection: Selection::Both,
-            formats: Formats::Mime,
-            mime: Some("m".into()),
+            kind: Some(Kind::File),
         }),
         10,
     );

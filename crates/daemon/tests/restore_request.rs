@@ -11,7 +11,7 @@ use clipleaf_ipc::{
     protocol::{
         handshake::ErrorCode,
         header::RequestType,
-        v1::models::{Formats, List, ListReply, Restore, RestoreReply, Selection},
+        v1::models::{List, ListReply, Restore, RestoreReply, Selection},
     },
 };
 use common::{ipc::*, *};
@@ -25,12 +25,7 @@ fn client(daemon: &mut Daemon) -> Client {
 }
 
 fn restore(client: &mut Client, id: u64, selection: Selection) -> Result<RestoreReply, ClientError> {
-    client.call(&Restore {
-        id,
-        selection,
-        formats: Formats::All,
-        mime: None,
-    })
+    client.call(&Restore { id, selection, kind: None })
 }
 
 fn ids(client: &mut Client) -> Vec<u64> {
