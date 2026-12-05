@@ -30,7 +30,6 @@ pub enum WlInterface {
     Seat,
     ExtDataControlManager,
     ZwlrDataControlManager,
-    DataDeviceManager,
     DataControlDevice,
     DataControlSource,
     DataControlOffer,

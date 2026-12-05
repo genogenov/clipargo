@@ -85,10 +85,4 @@ impl WlVirtualKeyboard {
         msg.pack_u32(group)?;
         msg.end()
     }
-
-    pub fn destroy(self, writer: WlMessageWriter) -> std::io::Result<()> {
-        writer
-            .begin_message::<WlVirtualKeyboard>(WlVirtualKeyboardOps::Destroy, self.local_id)?
-            .end()
-    }
 }

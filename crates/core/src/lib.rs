@@ -12,21 +12,24 @@ mod wl;
 
 pub use wl::{
     objects::{
-        wl_data_control_device::{DataControlDeviceEvent, WlDataControlDevice},
-        wl_data_managers::DataDeviceManagerExt,
-        wl_data_managers::ExtDataControlManagerV1,
-        wl_data_offer::{DataControlOfferEvent, WlDataControlOffer},
-        wl_data_source::{WlDataControlSource, WlDataControlSourceEvent},
-        wl_display::WlDisplay,
-        wl_keyboard::KEYMAP_FORMAT_XKB_V1,
-        wl_registry::BoundInterface,
-        wl_seat::WlSeat,
-        wl_virtual_keyboard::KeyState,
+        wl_data_managers::ExtDataControlManagerV1, wl_data_offer::WlDataControlOffer, wl_data_source::WlDataControlSource,
+        wl_keyboard::KEYMAP_FORMAT_XKB_V1, wl_seat::WlSeat, wl_virtual_keyboard::KeyState,
     },
     pointer_session::wl_pointer_session_manager::{WlPointerPlacement, WlPointerSession},
     wl_buffered_stream::WlBufferedStream,
     wl_clipboard_session_manager::{WlSessionEvent, WlSessionManager},
     wl_input_session_manager::{KeyStep, WlInputSession, WlInputSessionEvent},
+};
+// internal: used across the wl modules, not part of the API
+pub(crate) use wl::{
+    objects::{
+        wl_data_control_device::{DataControlDeviceEvent, WlDataControlDevice},
+        wl_data_managers::DataDeviceManagerExt,
+        wl_data_offer::DataControlOfferEvent,
+        wl_data_source::WlDataControlSourceEvent,
+        wl_display::WlDisplay,
+        wl_registry::BoundInterface,
+    },
     wl_message_reader::WlMessageReader,
     wl_message_router::WlMessageRouter,
     wl_offer_tracker::WlOfferTracker,

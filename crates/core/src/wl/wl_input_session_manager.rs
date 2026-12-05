@@ -285,7 +285,6 @@ impl InputState {
             WlInterface::ForeignToplevelHandle => self.handle_toplevel_event(writer, header.object_id, header.opcode, body, fds),
             WlInterface::ExtDataControlManager
             | WlInterface::ZwlrDataControlManager
-            | WlInterface::DataDeviceManager
             | WlInterface::DataControlDevice
             | WlInterface::DataControlSource
             | WlInterface::DataControlOffer

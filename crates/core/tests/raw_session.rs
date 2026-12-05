@@ -6,7 +6,7 @@ mod helpers;
 
 use std::{io::ErrorKind, io::Write};
 
-use clipleaf_core::{WlMessageReader, WlSessionEvent, pick_best_mime};
+use clipleaf_core::{WlSessionEvent, pick_best_mime};
 use clipleaf_test_common::{
     fds,
     raw::{self, wire},
@@ -448,7 +448,7 @@ fn receive_offer_asks_the_compositor_for_the_preferred_type_with_the_fd() {
     let fd = batches.iter_mut().find_map(|b| b.fds.pop()).unwrap();
     let receive = wire::parse(&raw::all_bytes(&batches)).pop().unwrap();
     assert_eq!((receive.object_id, receive.opcode), (OFFER_A, OFFER_RECEIVE));
-    assert_eq!(WlMessageReader::new(&receive.body).str(), Some(&b"text/plain;charset=utf-8"[..]));
+    assert_eq!(receive.string_at(0).0, b"text/plain;charset=utf-8");
     std::fs::File::from(fd).write_all(b"data").unwrap();
     assert_eq!(fds::read_to_eof_now(&mut payload), b"data");
 }

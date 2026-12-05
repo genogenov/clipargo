@@ -162,7 +162,6 @@ impl PointerState {
             | WlInterface::ZwlrLayerShell => Err(Error::other(format!("Unexpected event for {interface:?}"))),
             WlInterface::ExtDataControlManager
             | WlInterface::ZwlrDataControlManager
-            | WlInterface::DataDeviceManager
             | WlInterface::DataControlDevice
             | WlInterface::DataControlSource
             | WlInterface::DataControlOffer

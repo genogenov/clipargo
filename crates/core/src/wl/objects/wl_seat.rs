@@ -1,10 +1,7 @@
 use crate::{
     fd_io::InFdBuffer,
     wl::{
-        objects::{
-            WlGlobal, WlInterface, WlObject, WlStr, wl_enum, wl_keyboard::WlKeyboard, wl_pointer::WlPointer, wl_registry::BoundInterface,
-            wl_str_bytes,
-        },
+        objects::{WlGlobal, WlInterface, WlObject, WlStr, wl_enum, wl_pointer::WlPointer, wl_registry::BoundInterface, wl_str_bytes},
         wl_message_reader::WlMessageReader,
         wl_message_router::WlMessageRouter,
         wl_message_writer::WlMessageWriter,
@@ -82,13 +79,13 @@ impl BoundInterface<WlSeat> {
         })
     }
 
-    pub fn get_keyboard(&self, writer: WlMessageWriter, router: &mut WlMessageRouter) -> std::io::Result<WlKeyboard> {
+    /// The keyboard lives as long as the connection: nothing keeps its id (see wl_keyboard.rs)
+    pub fn get_keyboard(&self, writer: WlMessageWriter, router: &mut WlMessageRouter) -> std::io::Result<()> {
         let mut msg = writer.begin_message::<WlSeat>(WlSeatOps::GetKeyboard, self.local_id)?;
         let keyboard_id = router.register_client(WlInterface::Keyboard)?;
         msg.pack_new_object_id(&keyboard_id)?;
         msg.end()?;
-        Ok(WlKeyboard {
-            local_id: keyboard_id.commit(),
-        })
+        keyboard_id.commit();
+        Ok(())
     }
 }

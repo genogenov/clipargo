@@ -8,9 +8,7 @@ use crate::{
     },
 };
 
-pub struct WlKeyboard {
-    pub local_id: u32,
-}
+pub struct WlKeyboard;
 impl WlObject for WlKeyboard {
     type Ops = WlKeyboardOps;
     type Events = WlKeyboardEvents;

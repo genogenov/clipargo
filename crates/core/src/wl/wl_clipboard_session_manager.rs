@@ -250,7 +250,6 @@ impl WlSessionManager {
             | WlInterface::Region => Err(Error::other(format!("{interface:?} is not used on the data control connection"))),
             WlInterface::ExtDataControlManager => Ok(None),
             WlInterface::ZwlrDataControlManager => Ok(None),
-            WlInterface::DataDeviceManager => Ok(None),
             WlInterface::DataControlDevice => {
                 let data_control_device_event = WlDataControlDevice::parse_message(header.opcode, body, fds)?;
                 match data_control_device_event {
