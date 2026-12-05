@@ -8,6 +8,9 @@ default-members = ["crates/core", "crates/copy", "crates/paste", "crates/daemon"
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+license = "MIT OR Apache-2.0"
+authors = ["Geno Genov"]
+repository = "https://github.com/genogenov/clipleaf"
 
 [profile.release]
 opt-level = 3        # Already the default, but ensures maximum speed optimization

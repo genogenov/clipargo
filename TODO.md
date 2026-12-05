@@ -28,8 +28,7 @@
   - MIME type inferred from the input
   - Several pastes at once
 - Multiple seats: `--seat` for `copy` and `paste`, `seat` in the daemon and GUI configs (the first seat by default)
-- Trim the public API of `clipleaf-core` to what the tools use
-- Configuration reference: every daemon and GUI setting, its range and why, in its own file
+- Documentation rewrite: a new README, a configuration reference (every daemon and GUI setting, its range and why, in its own file), and every other .md file
 - Packaging for the major distros
 
 ## Nice to have

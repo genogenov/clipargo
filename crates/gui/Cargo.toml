@@ -2,6 +2,9 @@
 name = "clipleaf-default-gui"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
 default-run = "clipleaf-default-gui"
 
 [dependencies]

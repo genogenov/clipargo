@@ -2,6 +2,7 @@
 name = "clipleaf-test-common"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish = false
 
 # Dev-only: used as a [dev-dependencies] entry, never shipped.

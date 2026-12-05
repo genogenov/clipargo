@@ -284,4 +284,19 @@ Linux only. CI builds and tests on x86_64 and aarch64, and type-checks i686, arm
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option.
+
+If clipleaf is useful in your project, a mention and a link back to this
+repository are appreciated (not required).
+
+Unless you explicitly state otherwise, any contribution intentionally submitted
+for inclusion in the work by you, as defined in the Apache-2.0 license, shall be
+dual licensed as above, without any additional terms or conditions.
+
+Thumbnail encoding uses `jpeg-encoder`, which includes code based on the
+work of the Independent JPEG Group.
