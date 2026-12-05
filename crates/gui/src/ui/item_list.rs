@@ -4,7 +4,10 @@ use std::{
     rc::{Rc, Weak},
 };
 
-use clipleaf_ipc::search::{MatchMode, Query, QueryChange};
+use clipleaf_ipc::{
+    protocol::v1::models::{Kind, TypeSummary},
+    search::{MatchMode, Query, QueryChange},
+};
 
 use gtk4::{
     CustomFilter, FilterChange, FilterListModel, ListScrollFlags, ListView, ScrolledWindow, SignalListItemFactory, SingleSelection, SliceListModel,
@@ -45,17 +48,21 @@ pub struct ItemList {
     footer_actions: gtk4::Box,
     stagger: Rc<RowStagger>,
     sort_key_map: RefCell<HashMap<u64, SortKey>>,
+    // the kind index of each switched entry; the others show index 0, the default
+    row_selected_kind_indices: Rc<RefCell<HashMap<u64, usize>>>,
+    rows: Rc<RefCell<Vec<Weak<RowWidgets>>>>,
     selection: SingleSelection,
     empty_label: gtk4::Label,
     list_view: ListView,
-    // "row.pin" and "row.delete" - the row buttons' actions
+    // "row.pin", "row.delete" and "row.next-kind" - the row buttons' actions
     row_actions: gio::SimpleActionGroup,
     pub root: gtk4::Box,
+    type_switcher: bool,
     _factory: SignalListItemFactory,
 }
 
 impl ItemList {
-    pub fn new(match_mode: MatchMode, row_limits: RowLimits) -> Self {
+    pub fn new(match_mode: MatchMode, row_limits: RowLimits, type_switcher: bool) -> Self {
         let item_list = gio::ListStore::new::<glib::BoxedAnyObject>();
         let query = Rc::new(RefCell::new(Query::default()));
         let q = query.clone();
@@ -97,23 +104,26 @@ impl ItemList {
         list_view.insert_action_group("row", Some(&row_actions));
 
         let rows: Rc<RefCell<Vec<Weak<RowWidgets>>>> = Rc::default();
-        let r = rows.clone();
+        let row_selected_kind_indices: Rc<RefCell<HashMap<u64, usize>>> = Rc::default();
+        let (r, s) = (rows.clone(), row_selected_kind_indices.clone());
         factory.connect_setup(move |_, obj| {
             let Some(list_item) = obj.downcast_ref::<gtk4::ListItem>() else { return };
-            let row = Rc::new(RowWidgets::new(row_limits));
+            let row = Rc::new(RowWidgets::new(row_limits, type_switcher));
             r.borrow_mut().push(Rc::downgrade(&row));
             list_item.set_child(Some(&row.root));
 
+            let kind_indices = s.clone();
             list_item.connect_item_notify(move |list_item| match list_item.item() {
                 Some(obj) => {
                     if let Some(boxed) = obj.downcast_ref::<glib::BoxedAnyObject>() {
-                        row.fill(&history_item(boxed).summary)
+                        let summary = &history_item(boxed).summary;
+                        row.fill(summary, kind_indices.borrow().get(&summary.id).copied().unwrap_or(0))
                     }
                 }
                 None => row.clear(),
             });
         });
-        tick_times_while_mapped(&list_view, rows);
+        tick_times_while_mapped(&list_view, rows.clone());
 
         let empty_label = gtk4::Label::builder()
             .css_classes([classes::MESSAGE])
@@ -167,9 +177,12 @@ impl ItemList {
             match_mode,
             stagger,
             sort_key_map: RefCell::default(),
+            row_selected_kind_indices,
+            rows,
             selection,
             list_view,
             row_actions,
+            type_switcher,
             _factory: factory,
             empty_label,
             root,
@@ -178,6 +191,7 @@ impl ItemList {
 
     pub fn reset(&self) {
         self.sort_key_map.borrow_mut().clear();
+        self.row_selected_kind_indices.borrow_mut().clear();
         self.pages.set_unfetched(0);
         self.item_list.remove_all();
         self.pages.rewind();
@@ -247,6 +261,7 @@ impl ItemList {
     }
 
     pub fn remove(&self, id: u64) {
+        self.row_selected_kind_indices.borrow_mut().remove(&id);
         let Some(key) = self.sort_key_map.borrow_mut().remove(&id) else { return };
         if let Some(pos) = self.position_of(id, key) {
             self.item_list.remove(pos);
@@ -278,6 +293,62 @@ impl ItemList {
         let pos = self.position_for(key);
         let boxed = self.item_list.item(pos).and_downcast::<glib::BoxedAnyObject>()?;
         (history_item(&boxed).summary.id == id).then_some(pos)
+    }
+
+    fn get_row_object_id(&self, id: u64) -> Option<glib::BoxedAnyObject> {
+        let key = self.sort_key_map.borrow().get(&id).copied()?;
+        let pos = self.position_of(id, key)?;
+        self.item_list.item(pos).and_downcast::<glib::BoxedAnyObject>()
+    }
+
+    /// Shows the next (`step` 1) or previous (-1) restore kind of entry `id`, wrapping around.
+    /// False when the entry has only one kind.
+    pub fn step_kind(&self, id: u64, step: i32) -> bool {
+        if !self.type_switcher {
+            return false;
+        }
+        let Some(boxed) = self.get_row_object_id(id) else { return false };
+        let summary = &history_item(&boxed).summary;
+        let count = row_widgets::restore_kinds_count(summary);
+        if count < 2 {
+            return false;
+        }
+        let old = self.row_selected_kind_indices.borrow().get(&id).copied().unwrap_or(0);
+        let new = (old as i64 + i64::from(step)).rem_euclid(count as i64) as usize;
+        if new == 0 {
+            self.row_selected_kind_indices.borrow_mut().remove(&id);
+        } else {
+            self.row_selected_kind_indices.borrow_mut().insert(id, new);
+        }
+        // "Default" and the default kind show the same type
+        let shown = |index| row_widgets::shown_kind(summary, index).map(|t| t as *const TypeSummary);
+        let preview_changed = shown(old) != shown(new);
+        for row in self.rows.borrow().iter().filter_map(Weak::upgrade).filter(|r| r.is_showing_id(id)) {
+            row.fill(summary, new);
+            row.slide(step > 0, preview_changed);
+        }
+        true
+    }
+
+    /// The kind to restore for entry `id`: None (every type) unless it was switched to a kind.
+    pub fn restore_kind(&self, id: u64) -> Option<Kind> {
+        let kind_index = self.row_selected_kind_indices.borrow().get(&id).copied()?;
+        let boxed = self.get_row_object_id(id)?;
+        row_widgets::restore_kinds(&history_item(&boxed).summary)
+            .nth(kind_index.checked_sub(1)?)
+            .map(|s| s.kind)
+    }
+
+    /// Every switched entry back to its default.
+    pub fn show_default_kinds(&self) {
+        let switched = std::mem::take(&mut *self.row_selected_kind_indices.borrow_mut());
+        for id in switched.into_keys() {
+            let Some(boxed) = self.get_row_object_id(id) else { continue };
+            let summary = &history_item(&boxed).summary;
+            for row in self.rows.borrow().iter().filter_map(Weak::upgrade).filter(|r| r.is_showing_id(id)) {
+                row.fill(summary, 0);
+            }
+        }
     }
 
     fn key_at(&self, pos: u32) -> SortKey {
@@ -384,6 +455,16 @@ impl ItemList {
 
     pub fn connect_delete(&self, f: impl Fn(u64) + 'static) {
         let action = gio::SimpleAction::new("delete", Some(&u64::static_variant_type()));
+        action.connect_activate(move |_, target| {
+            if let Some(id) = target.and_then(|t| t.get::<u64>()) {
+                f(id);
+            }
+        });
+        self.row_actions.add_action(&action);
+    }
+
+    pub fn connect_next_kind(&self, f: impl Fn(u64) + 'static) {
+        let action = gio::SimpleAction::new("next-kind", Some(&u64::static_variant_type()));
         action.connect_activate(move |_, target| {
             if let Some(id) = target.and_then(|t| t.get::<u64>()) {
                 f(id);
@@ -604,7 +685,7 @@ mod tests {
     #[test]
     fn pages_are_appended_below_in_order_and_counted() {
         gtk_test(|| {
-            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default(), false);
             list.append_page(items(5, 3), 2);
             list.append_page(items(2, 1), 0);
             assert_eq!(stored(&list), [5, 4, 3, 2, 1]);
@@ -616,7 +697,7 @@ mod tests {
     #[test]
     fn a_new_newest_entry_is_inserted_at_the_top() {
         gtk_test(|| {
-            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default(), false);
             list.append_page(items(3, 1), 0);
             list.upsert(item(4, 4, "new"));
             assert_eq!(stored(&list), [4, 3, 2, 1]);
@@ -627,7 +708,7 @@ mod tests {
     #[test]
     fn an_entry_whose_seq_grew_moves_to_the_top() {
         gtk_test(|| {
-            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default(), false);
             list.append_page(items(3, 1), 0);
             list.upsert(item(1, 9, "entry 1"));
             assert_eq!(stored(&list), [1, 3, 2]);
@@ -638,7 +719,7 @@ mod tests {
     #[test]
     fn an_update_with_the_same_seq_replaces_the_entry_in_place() {
         gtk_test(|| {
-            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default(), false);
             list.append_page(items(3, 1), 0);
             list.upsert(item(2, 2, "replaced"));
             assert_eq!(stored(&list), [3, 2, 1]);
@@ -649,7 +730,7 @@ mod tests {
     #[test]
     fn removing_an_unknown_id_changes_nothing_and_a_known_one_is_removed() {
         gtk_test(|| {
-            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default(), false);
             list.append_page(items(3, 1), 0);
             list.remove(99);
             assert_eq!(stored(&list), [3, 2, 1]);
@@ -665,7 +746,7 @@ mod tests {
     #[test]
     fn with_250_entries_there_are_3_pages_and_a_page_past_the_end_shows_the_last_one() {
         gtk_test(|| {
-            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default(), false);
             list.append_page(items(250, 151), 150);
             list.append_page(items(150, 51), 50);
             list.append_page(items(50, 1), 0);
@@ -689,7 +770,7 @@ mod tests {
     #[test]
     fn when_the_last_page_empties_the_previous_page_is_shown_with_its_top_row_selected() {
         gtk_test(|| {
-            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default(), false);
             list.append_page(items(250, 1), 0);
             list.set_page(2);
             for id in 1..50 {
@@ -707,7 +788,7 @@ mod tests {
     #[test]
     fn reset_empties_the_list_and_goes_back_to_page_0() {
         gtk_test(|| {
-            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default(), false);
             list.append_page(items(250, 1), 0);
             list.set_page(2);
             list.reset();
@@ -726,7 +807,7 @@ mod tests {
     #[test]
     fn a_search_goes_back_to_page_0_and_counts_its_matches_among_the_loaded_entries() {
         gtk_test(|| {
-            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default(), false);
             list.append_page(items(250, 1), 0);
             list.set_page(2);
             // "entry 2", "entry 20"-"entry 29", "entry 200"-"entry 250"
@@ -742,11 +823,11 @@ mod tests {
     #[test]
     fn a_paged_history_is_labeled_with_the_shown_range_and_a_grouped_total() {
         gtk_test(|| {
-            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default(), false);
             list.append_page(items(250, 1), 0);
             assert_eq!(label(&list), "1-100 of 250");
 
-            let big = ItemList::new(MatchMode::Literal, RowLimits::default());
+            let big = ItemList::new(MatchMode::Literal, RowLimits::default(), false);
             big.append_page(items(1300, 1201), 1134);
             assert_eq!(label(&big), "1-100 of 1,234");
         });
@@ -755,7 +836,7 @@ mod tests {
     #[test]
     fn entries_not_fetched_yet_count_as_pages_that_cannot_be_picked_yet() {
         gtk_test(|| {
-            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default(), false);
             list.append_page(items(250, 151), 150);
             assert_eq!(label(&list), "1-100 of 250");
             assert_eq!(page_buttons(&list), (3, 1));
@@ -777,7 +858,7 @@ mod tests {
     #[test]
     fn a_pages_pinned_entries_join_the_pinned_ones_on_top_and_the_rest_go_below_everything() {
         gtk_test(|| {
-            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default(), false);
             list.append_page(vec![item(6, 6, "6"), pinned(item(5, 5, "5")), item(4, 4, "4")], 3);
             assert_eq!(stored(&list), [5, 6, 4]);
             list.append_page(vec![pinned(item(3, 3, "3")), item(2, 2, "2"), item(1, 1, "1")], 0);
@@ -791,7 +872,7 @@ mod tests {
     #[test]
     fn pinning_moves_an_entry_into_the_pinned_section_and_unpinning_moves_it_back_by_its_seq() {
         gtk_test(|| {
-            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default(), false);
             list.append_page(items(3, 1), 0);
             list.upsert(pinned(item(1, 1, "entry 1")));
             assert_eq!(stored(&list), [1, 3, 2]);
@@ -810,7 +891,7 @@ mod tests {
     #[test]
     fn rewind_selects_the_top_entry_again_also_when_already_on_page_0() {
         gtk_test(|| {
-            let list = ItemList::new(MatchMode::Literal, RowLimits::default());
+            let list = ItemList::new(MatchMode::Literal, RowLimits::default(), false);
             list.append_page(items(5, 1), 0);
             list.move_selection(2);
             assert_eq!(list.selected_id(), Some(3));

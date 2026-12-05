@@ -6,7 +6,8 @@
 use std::sync::OnceLock;
 
 use crate::{
-    preview::{decode_utf8, file_list_lines},
+    file_list,
+    preview::decode_utf8,
     protocol::v1::models::{EntrySummary, Kind},
 };
 
@@ -91,7 +92,7 @@ pub fn search_text(entry: &EntrySummary) -> Box<str> {
             Kind::File if !has_files => {
                 has_files = true;
                 add_separator(&mut out);
-                for (n, name) in file_list_lines(&t.preview).enumerate() {
+                for (n, name) in file_list::paths(&t.preview).enumerate() {
                     if n > 0 {
                         out.push('\n');
                     }

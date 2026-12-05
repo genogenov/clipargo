@@ -47,7 +47,11 @@ window.clipleaf-window                     full screen and transparent, a click 
     │   │   │   │           ├── picture.clipleaf-item-thumbnail       image items
     │   │   │   │           ├── label.clipleaf-item-text              all other items
     │   │   │   │           ╰── box.clipleaf-item-footer
-    │   │   │   │               ├── label.clipleaf-item-info          "Text · 1.2 KB"
+    │   │   │   │               ├── button.clipleaf-kind-button > box   type_switcher only, items with more than one kind; the next restore kind on click
+    │   │   │   │               │   ├── label.clipleaf-kind-default-dot  "●" on the default (every type), else "○"
+    │   │   │   │               │   ╰── label                           "○●": one dot per kind, the shown one filled; the default type's kind last
+    │   │   │   │               ├── label.clipleaf-item-kind-label    type_switcher only: "Text", "Image", the kind shown
+    │   │   │   │               ├── label.clipleaf-item-info          "Text · 1.2 KB"; "1.2 KB" with type_switcher (the kind label names it)
     │   │   │   │               ├── label.clipleaf-item-time          " · 5 minutes ago", the exact time on hover
     │   │   │   │               ├── button.clipleaf-item-button.clipleaf-pin-button > image
     │   │   │   │               ╰── button.clipleaf-item-button.clipleaf-delete-button > image
@@ -72,7 +76,7 @@ window.clipleaf-window                     full screen and transparent, a click 
 tooltip > box > label.clipleaf-tooltip     every tooltip, in a window of its own
 ```
 
-An item is one history entry. Its kind class says what it holds: `text` (also HTML, Markdown and passwords), `image`, `file` (a list of files) or `other`.
+An item is one history entry. Its kind class says what it shows: `text` (also HTML, Markdown and passwords), `image`, `file` (a list of files) or `other`. An item with more than one kind (a browser image copy is an image and HTML) switches between them with ← → or its kind button (with `type_switcher`): the kind label and the preview (`.clipleaf-item-text`, `.clipleaf-item-thumbnail`) get `.clipleaf-slide-next` or `.clipleaf-slide-prev` for the slide-in animation, which a theme can restyle or turn off with `animation: none`.
 
 The search field has no frame until you type or click it: then it gets the accent border, which fades in. Style the field itself; `:focus-within` is always on while the pop-up is open, so it tells nothing.
 

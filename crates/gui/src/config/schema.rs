@@ -25,6 +25,8 @@ pub struct Config {
     pub search_mode: MatchMode,
     pub rows: RowLimits,
     pub position: Position,
+    /// Left/Right and the kind dots switch an entry between its types (image, HTML, files, text).
+    pub type_switcher: bool,
     /// Why the file was not used, shown in the popup.
     #[serde(skip)]
     pub load_error: Option<String>,

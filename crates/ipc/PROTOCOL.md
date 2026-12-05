@@ -219,9 +219,9 @@ Restore      { id: u64, selection: "clipboard"|"primary"|"both", kind: kind? }
 RestoreReply {}
 ```
 Makes the daemon offer entry `id` as the selection again. Without `kind` it offers every
-stored type; with it, only the types of that kind (as listed in the entry's `types`): `text`
-also under the standard plain-text names, `file` with the file manager's cut marker. An entry
-with no type of that kind fails with `not_found` and the selection is left as it was. The
+stored type; with it, only the types of that kind (as listed in the entry's `types`): a
+standard plain-text type (`text/plain;charset=utf-8`, `UTF8_STRING`, ...) also under the other
+standard names, other text types under their own, `file` with the file manager's cut marker. An entry with no type of that kind fails with `not_found` and the selection is left as it was. The
 entry moves to the top of the history.
 
 ### `Paste`
@@ -385,7 +385,7 @@ and continues from that snapshot.
 |------|---------|
 | `unknown_request` | The request index is not known to this daemon. |
 | `bad_request` | The body didn't decode, a field is out of range, or a frame was out of order (no `Hello` first, a non-request from the client). |
-| `not_found` | No entry (or no type) with that id or mime. |
+| `not_found` | No entry with that id, or (`Restore` with `kind`) no type of that kind. |
 | `unsupported_version` | No common protocol version (`req_id` 0; connection closed). |
 | `internal` | The daemon failed (I/O, storage). The request may be retried. |
 | `cancelled` | A newer request replaced this one (for example a newer search). |

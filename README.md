@@ -54,7 +54,7 @@ Inspired by [wl-clipboard](https://github.com/bugaevc/wl-clipboard).
   - [x] Live updates while open
   - [x] Pin, delete and clear: pinned entries on top, keyboard shortcuts, a confirmation before clearing
   - [x] Open centered or at the mouse pointer
-  - [ ] Switch between an entry's types (text, image, files) and restore all of them or only the one shown
+  - [x] Switch between an entry's types (text, image, files) and restore all of them or only the one shown, opt-in with `type_switcher`
   - [x] Documented CSS classes, states and colour variables
   - [ ] Live reload of `style.css`
 - [ ] TUI: the same actions in any terminal
@@ -181,6 +181,7 @@ auto_paste = true        # also the button in the pop-up
 position = "pointer"     # or "center": on the monitor the compositor picks
 renderer = "gl"          # "cairo", "vulkan", or "auto" for GTK's pick; GSK_RENDERER wins
 search_mode = "literal"  # or "all_words": every word anywhere, in any order
+type_switcher = false    # true: ← → and the dots switch an entry between its types
 
 [rows]
 text_lines = 7

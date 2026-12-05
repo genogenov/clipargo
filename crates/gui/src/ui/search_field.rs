@@ -117,6 +117,27 @@ impl SearchField {
         self.entry.add_controller(keys);
     }
 
+    /// Left (-1) or Right (1) where the cursor can't move: an end of the text with nothing selected
+    /// (GTK's keynav-failed). `f` says whether it used the key; otherwise GTK's default runs.
+    pub fn connect_arrow_past_end(&self, f: impl Fn(i32) -> bool + 'static) {
+        let Some(text) = self.entry.delegate().and_downcast::<gtk4::Text>() else {
+            return;
+        };
+        let composing = self.composing.clone();
+        text.connect_keynav_failed(move |_, direction| {
+            let step = match direction {
+                gtk4::DirectionType::Left => -1,
+                gtk4::DirectionType::Right => 1,
+                _ => return glib::Propagation::Proceed,
+            };
+            if !composing.get() && f(step) {
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
+        });
+    }
+
     pub fn is_composing(&self) -> bool {
         self.composing.get()
     }

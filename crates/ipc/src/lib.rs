@@ -7,6 +7,7 @@
 use std::{env, ffi::OsString, io, path::PathBuf};
 
 pub mod client;
+pub mod file_list;
 pub mod frame;
 pub mod preview;
 pub mod protocol;

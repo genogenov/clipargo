@@ -15,7 +15,7 @@ use clipleaf_ipc::{
     client::{Client, error::ClientError},
     protocol::{
         Request,
-        v1::models::{Clear, Delete, Event, List, Paste, Pin, Restore, Selection, Subscribe},
+        v1::models::{Clear, Delete, Event, Kind, List, Paste, Pin, Restore, Selection, Subscribe},
     },
 };
 
@@ -35,10 +35,19 @@ const MAX_DRAIN_EVENTS: usize = 512;
 pub enum ClientCommand {
     SetVisible,
     SetHidden,
-    Restore { id: u64 },
+    /// `kind` None: every stored type
+    Restore {
+        id: u64,
+        kind: Option<Kind>,
+    },
     Paste(Paste),
-    Pin { id: u64, pinned: bool },
-    Delete { id: u64 },
+    Pin {
+        id: u64,
+        pinned: bool,
+    },
+    Delete {
+        id: u64,
+    },
     Clear,
 }
 
@@ -282,9 +291,9 @@ impl DaemonClient {
         self.cmd_receiver.recv_all(|c| match c {
             ClientCommand::SetVisible => *visible = true,
             ClientCommand::SetHidden => *visible = false,
-            ClientCommand::Restore { id } => {
+            ClientCommand::Restore { id, kind } => {
                 if res.is_ok() {
-                    res = Self::restore(client.as_deref_mut(), id, sender);
+                    res = Self::restore(client.as_deref_mut(), id, kind, sender);
                 }
             }
             ClientCommand::Paste(req) => {
@@ -311,13 +320,13 @@ impl DaemonClient {
         res
     }
 
-    fn restore(client: Option<&mut Client>, id: u64, sender: &Pub<ClientEvent>) -> Result<(), ClientError> {
+    fn restore(client: Option<&mut Client>, id: u64, kind: Option<Kind>, sender: &Pub<ClientEvent>) -> Result<(), ClientError> {
         let is_successful = match client {
             Some(c) => {
                 let req = Restore {
                     id,
                     selection: Selection::Clipboard,
-                    kind: None,
+                    kind,
                 };
                 match c.call(&req) {
                     Ok(_) => true,

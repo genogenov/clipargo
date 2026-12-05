@@ -407,7 +407,7 @@ struct StatusReplyPartial {
 #[derive(Serialize, Deserialize)]
 struct RestoreNoSelection {
     id: u64,
-    formats: String,
+    kind: String,
 }
 
 test_message! {
@@ -554,10 +554,7 @@ fn missing_required_field_is_an_error() {
     assert!(matches!(decode_body::<Delete>(&[0x80]), Err(ProtocolError::Decode(_))));
     assert!(matches!(decode_body::<Hello>(&[0x80]), Err(ProtocolError::Decode(_))));
     assert!(matches!(decode_body::<ErrorReply>(&[0x80]), Err(ProtocolError::Decode(_))));
-    let no_sel = body_of(&RestoreNoSelection {
-        id: 1,
-        formats: "all".into(),
-    });
+    let no_sel = body_of(&RestoreNoSelection { id: 1, kind: "text".into() });
     assert!(matches!(decode_body::<Restore>(&no_sel), Err(ProtocolError::Decode(_))));
 }
 

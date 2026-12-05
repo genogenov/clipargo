@@ -1,18 +1,19 @@
 use std::{
-    cell::Cell,
+    cell::{Cell, OnceCell},
     rc::Rc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use clipleaf_ipc::{
-    preview::{decode_utf8, file_list_lines},
+    file_list,
+    preview::decode_utf8,
     protocol::v1::models::{EntrySummary, Kind, ThumbState, TypeSummary},
 };
 use gtk4::{
     gdk::{Paintable, Texture},
     glib::{self, variant::ToVariant},
     pango,
-    prelude::{ActionableExt, BoxExt, WidgetExt},
+    prelude::{ActionableExt, BoxExt, Cast, WidgetExt},
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -23,21 +24,35 @@ use crate::{
 
 const THUMB_PLACEHOLDER: i32 = 64;
 
+struct KindSwitch {
+    button: gtk4::Button,
+    default_dot: gtk4::Label,
+    kind_dots: gtk4::Label,
+}
+
 pub struct RowWidgets {
     pub root: gtk4::Box,
     pub thumb: gtk4::Picture,
     pub text: gtk4::Label,
     pub meta_text: gtk4::Label,
+    // only with the type switcher: without it the info names the kind, as before it
+    kind_label: Option<gtk4::Label>,
+    // only on rows that showed an entry with more than one kind
+    kind_switch: OnceCell<KindSwitch>,
+    footer: gtk4::Box,
+    id: Cell<Option<u64>>,
     time: gtk4::Label,
     time_ms: Rc<Cell<Option<u64>>>,
     pin: gtk4::Button,
     delete: gtk4::Button,
     kind: Cell<Option<&'static str>>,
     limits: RowLimits,
+    // the kind dots and the restore kinds; off: every row shows its default type
+    type_switcher: bool,
 }
 
 impl RowWidgets {
-    pub fn new(limits: RowLimits) -> Self {
+    pub fn new(limits: RowLimits, type_switcher: bool) -> Self {
         let thumb = gtk4::Picture::builder()
             .can_shrink(true)
             .css_classes([classes::ITEM_THUMBNAIL])
@@ -58,6 +73,7 @@ impl RowWidgets {
             .hexpand(true)
             .attributes(&attrs)
             .build();
+        let kind_label = type_switcher.then(|| gtk4::Label::builder().css_classes([classes::ITEM_KIND_LABEL]).xalign(0.0).build());
         let meta_text = gtk4::Label::builder()
             .css_classes([classes::ITEM_INFO])
             .xalign(0.0)
@@ -70,11 +86,14 @@ impl RowWidgets {
         tooltip::set_lazy(&time, move || t.get().and_then(exact_time));
         let pin = row_action_button(icons::PIN, "row.pin", classes::PIN_BUTTON);
         let delete = row_action_button(icons::TRASH, "row.delete", classes::DELETE_BUTTON);
-        let meta_row = gtk4::Box::builder().css_classes([classes::ITEM_FOOTER]).build();
-        meta_row.append(&meta_text);
-        meta_row.append(&time);
-        meta_row.append(&pin);
-        meta_row.append(&delete);
+        let footer = gtk4::Box::builder().css_classes([classes::ITEM_FOOTER]).build();
+        if let Some(kind_label) = &kind_label {
+            footer.append(kind_label);
+        }
+        footer.append(&meta_text);
+        footer.append(&time);
+        footer.append(&pin);
+        footer.append(&delete);
 
         let root = gtk4::Box::builder()
             .css_classes([classes::ITEM])
@@ -83,23 +102,33 @@ impl RowWidgets {
             .build();
         root.append(&thumb);
         root.append(&text);
-        root.append(&meta_row);
+        root.append(&footer);
+        if type_switcher {
+            // the slide starts outside the row
+            root.set_overflow(gtk4::Overflow::Hidden);
+        }
 
         Self {
             root,
             thumb,
             text,
             meta_text,
+            kind_label,
+            kind_switch: OnceCell::new(),
+            footer,
+            id: Cell::new(None),
             time,
             time_ms,
             pin,
             delete,
             kind: Cell::new(None),
             limits,
+            type_switcher,
         }
     }
 
-    pub fn fill(&self, entry: &EntrySummary) {
+    /// `kind_index` 0 shows the default type; see `restore_kinds_count` for the others.
+    pub fn fill(&self, entry: &EntrySummary, kind_index: usize) {
         if entry.pinned {
             self.root.add_css_class(classes::PINNED);
         } else {
@@ -110,16 +139,24 @@ impl RowWidgets {
         self.delete.set_action_target_value(Some(&entry.id.to_variant()));
         self.time_ms.set(Some(entry.time_ms));
         self.refresh_time(now_ms());
-        let Some(preferred_type) = entry.types.first() else {
+        let kind_count = if self.type_switcher { restore_kinds_count(entry) } else { 1 };
+        // out of range reads as the default, as restore_kind does
+        let kind_index = if kind_index < kind_count { kind_index } else { 0 };
+        let Some(shown) = shown_kind(entry, kind_index) else {
             self.clear();
             return;
         };
-        match preferred_type.kind {
+        self.id.set(Some(entry.id));
+        if let Some(kind_label) = &self.kind_label {
+            kind_label.set_label(kind_name(shown.kind));
+        }
+        self.set_kind_switch((kind_count > 1).then_some((entry.id, kind_index, kind_count)));
+        match shown.kind {
             Kind::Text | Kind::Html | Kind::Markdown | Kind::Password => {
                 self.set_kind(Some(classes::ITEM_KIND_TEXT));
-                self.text.set_label(&self.display_text(&preferred_type.preview));
+                self.text.set_label(&self.display_text(&shown.preview));
                 self.text.set_visible(true);
-                self.meta_text.set_label(&self.meta_text_type(preferred_type));
+                self.meta_text.set_label(&self.meta_text_type(shown));
                 self.thumb.set_paintable(None::<&Paintable>);
                 self.thumb.set_visible(false);
             }
@@ -128,8 +165,8 @@ impl RowWidgets {
                 self.text.set_label("");
                 self.text.set_visible(false);
                 self.thumb.set_visible(true);
-                self.meta_text.set_label(&self.meta_image_type(preferred_type));
-                let Some(ref t) = preferred_type.thumb else {
+                self.meta_text.set_label(&self.meta_image_type(shown));
+                let Some(ref t) = shown.thumb else {
                     self.thumb_placeholder(classes::UNAVAILABLE);
                     return;
                 };
@@ -143,7 +180,7 @@ impl RowWidgets {
                         Ok(texture) => {
                             let h = t.height.map_or(-1, |h| h.min(self.limits.thumb_height.get()) as i32);
                             self.thumb.set_size_request(-1, h);
-                            self.thumb.set_css_classes(&[classes::ITEM_THUMBNAIL]);
+                            self.set_thumb_state(None);
                             self.thumb.set_paintable(Some(&texture));
                         }
                         Err(_) => self.thumb_placeholder(classes::UNAVAILABLE),
@@ -152,9 +189,9 @@ impl RowWidgets {
             }
             Kind::File => {
                 self.set_kind(Some(classes::ITEM_KIND_FILE));
-                self.text.set_label(&self.display_text_files(&preferred_type.preview));
+                self.text.set_label(&self.display_text_files(&shown.preview));
                 self.text.set_visible(true);
-                self.meta_text.set_label(&self.meta_file_type(preferred_type));
+                self.meta_text.set_label(&self.meta_file_type(shown));
                 self.thumb.set_paintable(None::<&Paintable>);
                 self.thumb.set_visible(false);
             }
@@ -162,8 +199,8 @@ impl RowWidgets {
                 self.set_kind(Some(classes::ITEM_KIND_OTHER));
                 self.thumb.set_paintable(None::<&Paintable>);
                 self.thumb.set_visible(false);
-                let (unit, size) = get_unit_size(preferred_type.size);
-                self.text.set_label(&preferred_type.mime);
+                let (unit, size) = get_unit_size(shown.size);
+                self.text.set_label(&shown.mime);
                 self.text.set_visible(true);
                 self.meta_text.set_label(&format!("{} {}", size, unit));
             }
@@ -179,6 +216,11 @@ impl RowWidgets {
         self.thumb.set_paintable(None::<&Paintable>);
         self.thumb.set_visible(false);
         self.text.set_label("");
+        self.id.set(None);
+        if let Some(kind_label) = &self.kind_label {
+            kind_label.set_label("");
+        }
+        self.set_kind_switch(None);
         self.meta_text.set_label("");
         self.time_ms.set(None);
         self.time.set_label("");
@@ -193,6 +235,68 @@ impl RowWidgets {
         if self.time.label() != label {
             self.time.set_label(&label);
         }
+    }
+
+    pub fn is_showing_id(&self, id: u64) -> bool {
+        self.id.get() == Some(id)
+    }
+
+    /// Plays the switch animation: the kind always, the preview only when it shows another type.
+    pub fn slide(&self, forward: bool, preview_changed: bool) {
+        let (add, remove) = if forward {
+            (classes::SLIDE_NEXT, classes::SLIDE_PREV)
+        } else {
+            (classes::SLIDE_PREV, classes::SLIDE_NEXT)
+        };
+        let preview: [&gtk4::Widget; 2] = [self.text.upcast_ref(), self.thumb.upcast_ref()];
+        let kind = self.kind_label.iter().map(|l| l.upcast_ref::<gtk4::Widget>());
+        let widgets = kind.chain(preview.into_iter().filter(|_| preview_changed));
+        for w in widgets {
+            w.remove_css_class(remove);
+            w.add_css_class(add);
+            // GTK keeps a running animation of the same name: the alternate name starts it again
+            if w.has_css_class(classes::SLIDE_ALT) {
+                w.remove_css_class(classes::SLIDE_ALT);
+            } else {
+                w.add_css_class(classes::SLIDE_ALT);
+            }
+        }
+    }
+
+    /// `Some((id, kind_index, kind_count))`: the kind dots before the kind label (the default first,
+    /// then one per restore kind), a button to the next restore kind.
+    fn set_kind_switch(&self, switch: Option<(u64, usize, usize)>) {
+        let Some((id, kind_index, kind_count)) = switch else {
+            if let Some(s) = self.kind_switch.get() {
+                s.button.set_visible(false);
+            }
+            return;
+        };
+        let s = self.kind_switch.get_or_init(|| {
+            let default_dot = gtk4::Label::builder().css_classes([classes::KIND_DEFAULT_DOT]).build();
+            let kind_dots = gtk4::Label::new(None);
+            let dots = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+            dots.append(&default_dot);
+            dots.append(&kind_dots);
+            let button = gtk4::Button::builder()
+                .child(&dots)
+                .action_name("row.next-kind")
+                .can_focus(false)
+                .focus_on_click(false)
+                .css_classes([classes::FLAT, classes::KIND_BUTTON])
+                .build();
+            self.footer.prepend(&button);
+            KindSwitch {
+                button,
+                default_dot,
+                kind_dots,
+            }
+        });
+        let dot = |i| if i == kind_index { '●' } else { '○' };
+        s.default_dot.set_label(if kind_index == 0 { "●" } else { "○" });
+        s.kind_dots.set_label(&(1..kind_count).map(dot).collect::<String>());
+        s.button.set_action_target_value(Some(&id.to_variant()));
+        s.button.set_visible(true);
     }
 
     // rows are reused - swaps the kind class only when it changes
@@ -211,15 +315,32 @@ impl RowWidgets {
 
     fn thumb_placeholder(&self, state: &str) {
         self.thumb.set_size_request(THUMB_PLACEHOLDER, THUMB_PLACEHOLDER);
-        self.thumb.set_css_classes(&[classes::ITEM_THUMBNAIL, state]);
+        self.set_thumb_state(Some(state));
         self.thumb.set_paintable(None::<&Paintable>);
+    }
+
+    // only the state classes: replacing them all would drop a running slide's
+    fn set_thumb_state(&self, state: Option<&str>) {
+        for s in [classes::PENDING, classes::UNAVAILABLE] {
+            if Some(s) != state {
+                self.thumb.remove_css_class(s);
+            }
+        }
+        if let Some(state) = state {
+            self.thumb.add_css_class(state);
+        }
     }
 
     fn meta_text_type(&self, type_summary: &TypeSummary) -> String {
         let byte_size = type_summary.size;
         let (unit, size) = get_unit_size(byte_size);
 
-        format!("Text · {} {}", size, unit)
+        // with the switcher the kind label says "Text"
+        if self.type_switcher {
+            format!("{} {}", size, unit)
+        } else {
+            format!("Text · {} {}", size, unit)
+        }
     }
 
     fn meta_file_type(&self, type_summary: &TypeSummary) -> String {
@@ -232,7 +353,10 @@ impl RowWidgets {
 
     fn meta_image_type(&self, type_summary: &TypeSummary) -> String {
         let byte_size = type_summary.size;
-        let format = &type_summary.mime;
+        let format = match self.type_switcher {
+            true => type_summary.mime.strip_prefix("image/").unwrap_or(&type_summary.mime),
+            false => &type_summary.mime,
+        };
 
         let (unit, size) = get_unit_size(byte_size);
         match &type_summary.thumb {
@@ -258,13 +382,55 @@ impl RowWidgets {
     fn display_text_files(&self, bytes: &[u8]) -> String {
         let mut names = Vec::new();
         // +1 so the cut below sees there is more and adds the ellipsis.
-        for (i, name) in file_list_lines(bytes).take(self.limits.text_lines.get() as usize + 1).enumerate() {
+        for (i, name) in file_list::paths(bytes).take(self.limits.text_lines.get() as usize + 1).enumerate() {
             if i > 0 {
                 names.push(b'\n');
             }
             names.extend_from_slice(&name);
         }
         limit_max_chars_and_lines(&decode_utf8(&names), self.limits)
+    }
+}
+
+/// The kinds an entry restores alone: the first type of each stored kind in the daemon's order,
+/// the default type's kind last - the default (index 0) already shows that type.
+pub fn restore_kinds(entry: &EntrySummary) -> impl Iterator<Item = &TypeSummary> {
+    let types = &entry.types;
+    let stored = types
+        .iter()
+        .enumerate()
+        .filter(move |&(i, t)| types[..i].iter().all(|p| p.kind != t.kind))
+        .map(|(_, t)| t);
+    stored.clone().skip(1).chain(stored.take(1))
+}
+
+/// The type `kind_index` shows; the default type for index 0 or an index the entry doesn't have.
+pub fn shown_kind(entry: &EntrySummary, kind_index: usize) -> Option<&TypeSummary> {
+    let choice = match kind_index {
+        0 => None,
+        _ => restore_kinds(entry).nth(kind_index - 1),
+    };
+    choice.or_else(|| entry.types.first())
+}
+
+/// Index 0 is the default: it shows the default type and restores every type. An entry with more
+/// than one restore kind has them after it, each restoring only its kind.
+pub fn restore_kinds_count(entry: &EntrySummary) -> usize {
+    match restore_kinds(entry).count() {
+        0 | 1 => 1,
+        n => n + 1,
+    }
+}
+
+fn kind_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Text => "Text",
+        Kind::Html => "HTML",
+        Kind::Markdown => "Markdown",
+        Kind::Image => "Image",
+        Kind::File => "Files",
+        Kind::Password => "Password",
+        Kind::Other => "Data",
     }
 }
 

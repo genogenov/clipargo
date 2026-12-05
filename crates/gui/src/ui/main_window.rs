@@ -135,7 +135,7 @@ impl MainWindow {
             card.append(&config_warning(error));
         }
 
-        let item_list = ItemList::new(config.search_mode, config.rows);
+        let item_list = ItemList::new(config.search_mode, config.rows, config.type_switcher);
         let auto_paste_button = gtk4::ToggleButton::builder()
             .child(&icons::image(icons::PASTE))
             .active(config.auto_paste)
@@ -192,6 +192,13 @@ impl MainWindow {
         main.search_field.connect_escape(move || p.hide());
         let p = main.clone();
         main.search_field.connect_navigate(move |rows| p.item_list.move_selection(rows));
+        let p = main.clone();
+        main.search_field
+            .connect_arrow_past_end(move |step| p.item_list.selected_id().is_some_and(|id| p.item_list.step_kind(id, step)));
+        let p = main.clone();
+        main.item_list.connect_next_kind(move |id| {
+            p.item_list.step_kind(id, 1);
+        });
         let p = main.clone();
         main.search_field.connect_turn_page(move |delta| p.item_list.turn_page(delta));
         let p = main.clone();
@@ -470,6 +477,7 @@ impl MainWindow {
         // After the paste request: widening the list back re-creates rows, which can take a while.
         self.search_field.clear();
         self.item_list.rewind();
+        self.item_list.show_default_kinds();
     }
 
     // The keys are typed with the user's layout and locks, so the app stays in them.
@@ -492,7 +500,10 @@ impl MainWindow {
         if self.restore_pending.get() {
             return;
         }
-        let cmd = ClientCommand::Restore { id };
+        let cmd = ClientCommand::Restore {
+            id,
+            kind: self.item_list.restore_kind(id),
+        };
         if self.client_sender.try_publish(cmd).is_ok() {
             self.restore_pending.set(true);
         }
@@ -580,6 +591,7 @@ impl MainWindow {
         self.unmap();
         self.search_field.clear();
         self.item_list.rewind();
+        self.item_list.show_default_kinds();
     }
     fn unmap(&self) {
         self.win.set_visible(false);

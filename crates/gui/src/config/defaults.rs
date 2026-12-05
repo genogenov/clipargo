@@ -20,6 +20,7 @@ impl Default for Config {
             search_mode: MatchMode::Literal,
             rows: RowLimits::default(),
             position: Position::Pointer,
+            type_switcher: false,
             load_error: None,
             user_config_path: None,
             source_path: None,

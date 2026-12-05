@@ -14,7 +14,6 @@
   - Restart into a changed `config.toml` on its own
   - Live reload of `style.css` (re-measure the pages row height, taken at realize)
   - Large preview of the original image
-  - Switch between an entry's types (for example the text and the image of a browser copy, or the paths and the file list) and restore only the one shown
 - TUI
   - Runs in any terminal, started from a keybinding; the user's window rules decide whether it floats
   - Search, pin, delete and restore entries, then paste into the focused app (Ctrl+Shift+V in terminals)
