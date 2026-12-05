@@ -10,7 +10,10 @@ use crate::{
     log_debug, pick_best_mime,
     unix_fd_stream::ReadMode,
     wl::{
-        objects::{WlCallbackEvents, WlGlobal, WlInterface, wl_data_source::WlDataControlSource, wl_display::DisplayEvent, wl_registry::WlRegistry},
+        objects::{
+            WlCallbackEvents, WlGlobal, WlInterface, wl_data_managers::ZwlrDataControlManagerV1, wl_data_source::WlDataControlSource,
+            wl_display::DisplayEvent, wl_registry::WlRegistry,
+        },
         wl_buffered_stream::{WlStreamWriter, WlWireMessage},
         wl_message_router::Route,
         wl_message_writer::WlMessageWriter,
@@ -26,13 +29,40 @@ pub enum WlSessionEvent {
     SyncDone { callback_id: u32 },
 }
 
+/// ext is the standard; zwlr, its wlroots predecessor, is the same protocol on the wire (same
+/// opcodes and arguments for every interface), only bound under another name. Compositors that
+/// have only zwlr: river, Wayfire, sway before 1.11.
+enum DataControlManager {
+    Ext(BoundInterface<ExtDataControlManagerV1>),
+    Zwlr(BoundInterface<ZwlrDataControlManagerV1>),
+}
+
+impl DataDeviceManagerExt for DataControlManager {
+    fn manager_id(&self) -> u32 {
+        match self {
+            DataControlManager::Ext(m) => m.local_id,
+            DataControlManager::Zwlr(m) => m.local_id,
+        }
+    }
+}
+
+impl DataControlManager {
+    /// zwlr has the primary selection from version 2 on (wlroots 0.12+), ext always
+    fn supports_primary_selection(&self) -> bool {
+        match self {
+            DataControlManager::Ext(_) => true,
+            DataControlManager::Zwlr(m) => m.version >= 2,
+        }
+    }
+}
+
 pub struct WlSessionManager {
     stream: WlBufferedStream,
     registry: WlRegistry,
     router: WlMessageRouter,
     offer_tracker: WlOfferTracker,
     local_data_device: WlDataControlDevice,
-    ext_data_control_manager: BoundInterface<ExtDataControlManagerV1>,
+    data_control_manager: DataControlManager,
 }
 
 impl AsFd for WlSessionManager {
@@ -61,51 +91,52 @@ impl WlSessionManager {
 
         log_debug!("Got registry: {:?}", registry);
 
-        if let Some(ext_data_control_manager) = registry.get::<ExtDataControlManagerV1>() {
-            log_debug!(
-                "Found ExtDataControlManagerV1({}) with id {} and version {}",
-                ExtDataControlManagerV1::NAME.str,
-                ext_data_control_manager.global_name,
-                ext_data_control_manager.version
-            );
-
-            let mgr_local = registry.bind(stream.get_writer(), &mut router, ext_data_control_manager)?;
-            let seat_local = registry.bind(
-                stream.get_writer(),
-                &mut router,
-                registry
-                    .get::<WlSeat>()
-                    .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "wl_seat not found"))?,
-            )?;
-
-            let local_data_device = mgr_local.get_data_device(stream.get_writer(), &mut router, seat_local.local_id)?;
-
-            log_debug!(
-                "Bound ExtDataControlManagerV1 to local id {}, and WlSeat to local id {} and got DataDevice with local id {}",
-                mgr_local.local_id,
-                seat_local.local_id,
-                local_data_device.local_id
-            );
-
-            Ok(WlSessionManager {
-                stream,
-                router,
-                offer_tracker,
-                ext_data_control_manager: mgr_local,
-                local_data_device,
-                registry,
-            })
+        let data_control_manager = if let Some(ext) = registry.get::<ExtDataControlManagerV1>() {
+            log_debug!("Binding {} version {}", ExtDataControlManagerV1::NAME.str, ext.version);
+            DataControlManager::Ext(registry.bind(stream.get_writer(), &mut router, ext)?)
+        } else if let Some(zwlr) = registry.get::<ZwlrDataControlManagerV1>() {
+            log_debug!("Binding {} version {}", ZwlrDataControlManagerV1::NAME.str, zwlr.version);
+            DataControlManager::Zwlr(registry.bind(stream.get_writer(), &mut router, zwlr)?)
         } else {
-            Err(Error::new(
+            return Err(Error::new(
                 ErrorKind::Unsupported,
-                "this compositor does not support ext_data_control_manager_v1",
-            ))
-        }
+                "this compositor supports neither ext_data_control_manager_v1 nor zwlr_data_control_manager_v1",
+            ));
+        };
+
+        let seat_local = registry.bind(
+            stream.get_writer(),
+            &mut router,
+            registry
+                .get::<WlSeat>()
+                .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "wl_seat not found"))?,
+        )?;
+        let local_data_device = data_control_manager.get_data_device(stream.get_writer(), &mut router, seat_local.local_id)?;
+
+        log_debug!(
+            "Data control manager at local id {}, WlSeat at {}, DataDevice at {}",
+            data_control_manager.manager_id(),
+            seat_local.local_id,
+            local_data_device.local_id
+        );
+
+        Ok(WlSessionManager {
+            stream,
+            router,
+            offer_tracker,
+            data_control_manager,
+            local_data_device,
+            registry,
+        })
+    }
+
+    /// False only on a compositor with zwlr_data_control_manager_v1 version 1
+    pub fn supports_primary_selection(&self) -> bool {
+        self.data_control_manager.supports_primary_selection()
     }
 
     pub fn create_data_source(&mut self) -> Result<WlDataControlSource, std::io::Error> {
-        self.ext_data_control_manager
-            .create_data_source(self.stream.get_writer(), &mut self.router)
+        self.data_control_manager.create_data_source(self.stream.get_writer(), &mut self.router)
     }
 
     pub fn set_selection(&mut self, source_id: u32) -> std::io::Result<()> {
@@ -113,6 +144,10 @@ impl WlSessionManager {
     }
 
     pub fn set_primary_selection(&mut self, source_id: u32) -> std::io::Result<()> {
+        // the request doesn't exist below zwlr version 2: sending it would be a protocol error
+        if !self.supports_primary_selection() {
+            return Err(primary_unsupported());
+        }
         self.local_data_device.set_primary_selection(self.stream.get_writer(), source_id)
     }
 
@@ -325,6 +360,9 @@ impl WlSessionManager {
     }
 
     pub fn receive_offer(&mut self, primary: bool, preferred_mime: Option<&str>, fd: OwnedFd) -> Result<Option<&Cow<'_, str>>, std::io::Error> {
+        if primary && !self.supports_primary_selection() {
+            return Err(primary_unsupported());
+        }
         let Some(offer) = (if primary {
             self.offer_tracker.get_primary_selected_slot()
         } else {
@@ -357,4 +395,11 @@ impl WlSessionManager {
     pub fn get_primary_offer(&self) -> Option<&WlDataControlOffer> {
         self.offer_tracker.get_primary_selected_slot()
     }
+}
+
+fn primary_unsupported() -> io::Error {
+    Error::new(
+        ErrorKind::Unsupported,
+        "this compositor has no primary selection for clipboard managers (zwlr_data_control_manager_v1 version 1)",
+    )
 }

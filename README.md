@@ -75,7 +75,7 @@ Not a goal: implementing all of wl-clipboard's functionality or being command-li
 
 ## Requirements
 
-A Wayland compositor with `ext_data_control_manager_v1`, such as Hyprland, sway 1.11+ or KDE Plasma.
+A Wayland compositor with `ext_data_control_manager_v1` (Hyprland, sway 1.11+, KDE Plasma and others) or its wlroots predecessor `zwlr_data_control_manager_v1` (river, Wayfire, older sway). The primary selection needs version 2 of the latter, which wlroots has had since 0.12. GNOME has neither.
 
 The GUI, `clipleaf-default-gui` (in progress), also needs GTK ≥ 4.18 and gtk4-layer-shell ≥ 1.0.4, for example Arch or Debian 13 (both checked in CI); Debian 12 and Ubuntu 24.04 are too old for it. The other tools need neither.
 
@@ -164,7 +164,7 @@ max_connections = 32
 
 `history.limit` has no maximum, but the whole history is kept in memory and read at every start: above about 10 000 entries, expect more memory and a slower start.
 
-Exit codes: 0 after a signal (SIGTERM, SIGINT), 1 on an error, 64 bad arguments, 69 the compositor has no `ext-data-control` or another `clipleafd` runs, 70 an internal thread ended, 78 a bad config. On a stop the history is written and synced before the exit. A paste of more than 1 MiB that an app is still reading at that moment is cut off, also on a reload.
+Exit codes: 0 after a signal (SIGTERM, SIGINT), 1 on an error, 64 bad arguments, 69 the compositor has no data-control protocol or another `clipleafd` runs, 70 an internal thread ended, 78 a bad config. On a stop the history is written and synced before the exit. A paste of more than 1 MiB that an app is still reading at that moment is cut off, also on a reload.
 
 ### `clipleaf-default-gui` (in progress)
 

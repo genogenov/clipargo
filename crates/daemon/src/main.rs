@@ -163,6 +163,10 @@ impl Daemon {
         let mut stream = WlBufferedStream::connect_from_env()?;
         stream.set_nonblocking_writes();
         let session = WlSessionManager::initialize(stream)?;
+        let track_primary = config.history.track_primary && session.supports_primary_selection();
+        if config.history.track_primary && !track_primary {
+            log_warn!("This compositor does not support primary selection.");
+        }
         let paste = PasteEngine::start(PasteSettings {
             terminals: config.paste.all_terminals(),
             unknown_app: config.paste.unknown_app,
@@ -209,7 +213,7 @@ impl Daemon {
             pending_primary_restore: None,
             restore_on_start: config.history.restore_on_start,
             restore_on_clear: config.history.restore_on_clear,
-            track_primary: config.history.track_primary,
+            track_primary,
             reload_at: None,
             process_signal_efd,
             wal_done,

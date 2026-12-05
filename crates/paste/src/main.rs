@@ -39,6 +39,12 @@ fn run() -> io::Result<()> {
         }
         Command::ListTypes { primary } => {
             let mut mgr = init()?;
+            if primary && !mgr.supports_primary_selection() {
+                return Err(io::Error::new(
+                    ErrorKind::Unsupported,
+                    "this compositor has no primary selection",
+                ));
+            }
             write_offered_types_to_stdout(get_offered_types(&mut mgr, primary))
         }
         Command::Paste(args) => {

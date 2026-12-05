@@ -3,7 +3,7 @@ use crate::{
     wl::{
         objects::{
             NoEvents, WlGlobal, WlInterface, WlObject, WlStr, wl_data_control_device::WlDataControlDevice, wl_data_source::WlDataControlSource,
-            wl_enum, wl_registry::BoundInterface, wl_str_bytes,
+            wl_enum, wl_str_bytes,
         },
         wl_message_writer::WlMessageWriter,
     },
@@ -98,16 +98,4 @@ wl_enum! {
 // }
 pub enum WlDataDeviceManagerEvents {
     // DragAndDrop(DragAndDrop),
-}
-
-impl DataDeviceManagerExt for BoundInterface<ZwlrDataControlManagerV1> {
-    fn manager_id(&self) -> u32 {
-        self.local_id
-    }
-}
-
-impl DataDeviceManagerExt for BoundInterface<ExtDataControlManagerV1> {
-    fn manager_id(&self) -> u32 {
-        self.local_id
-    }
 }

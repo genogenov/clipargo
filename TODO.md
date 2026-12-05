@@ -34,7 +34,6 @@
 
 ## Nice to have
 
-- Older compositors: fallback to `zwlr_data_control_manager_v1` (river, Wayfire, sway before 1.11)
 - Search: full case folding, so "strasse" finds "Straße" and "file" finds "ﬁle" (ligatures from PDFs)
 - Clipboard syncing across devices
 - `clipleafctl --json` output for scripts
