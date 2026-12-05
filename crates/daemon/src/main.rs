@@ -15,6 +15,7 @@ mod work_queue;
 
 use std::{
     env,
+    fs::File,
     io::{self, Error, ErrorKind},
     os::{fd::AsFd, unix::process::CommandExt},
     path::{Path, PathBuf},
@@ -395,8 +396,9 @@ impl Daemon {
     }
 
     /// IPC stops first, so no change races the last WAL writes. The WAL is synced and compacted last.
-    /// `stopping` tells systemd the service is going away
-    fn shutdown(self, stopping: bool) {
+    /// `stopping` tells systemd the service is going away.
+    /// Returns the runtime lock: the caller drops it last, so a free lock means everything is released.
+    fn shutdown(self, stopping: bool) -> Option<File> {
         // the threads that end now are not failures
         thread_util::mark_shutting_down();
         if stopping {
@@ -410,6 +412,7 @@ impl Daemon {
             wal_done,
             ..
         } = self;
+        let runtime_lock = server.take_runtime_lock();
         server.shutdown();
 
         // our sources go with the connection - the selection is empty until the next start restores it
@@ -423,6 +426,7 @@ impl Daemon {
             Err(RecvTimeoutError::Timeout) => log_warn!("The WAL did not finish within {WAL_DONE_DEADLINE:?}"),
             _ => log_debug!("WAL synced"),
         }
+        runtime_lock
     }
 }
 
@@ -493,7 +497,7 @@ fn main() -> ExitCode {
         }
     };
     let reload = matches!(stop, Ok(Stop::Reload));
-    daemon.shutdown(!reload);
+    let runtime_lock = daemon.shutdown(!reload);
     if reload {
         // from here a stop ends the process at once (shutdown is done, the history synced), so
         // the exec below can't swallow one
@@ -507,6 +511,7 @@ fn main() -> ExitCode {
         }
         return reexec();
     }
+    drop(runtime_lock);
     code
 }
 

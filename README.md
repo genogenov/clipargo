@@ -126,6 +126,8 @@ Start it with the session, either from systemd or from your compositor:
 | sway | `exec clipleafd` (not `exec_always`: a second instance only exits on the lock) |
 | niri | `spawn-at-startup "clipleafd"` |
 
+To stop it: `systemctl --user stop clipleafd` with the unit, otherwise `pkill -x clipleafd`. Both send SIGTERM, which writes and syncs the history before the exit.
+
 #### Config
 
 Every setting is optional. The first file found is used: `clipleafd --config <path>`, then `$XDG_CONFIG_HOME/clipleaf/config.toml`, `~/.config/clipleaf/config.toml`, and `/etc/xdg/clipleaf/config.toml` (or the other `$XDG_CONFIG_DIRS`). A typo or a bad value stops `clipleafd` from starting, with an error that names the setting: a fallback history limit would delete entries for good on the next copy. After an edit, `systemctl --user reload clipleafd` (or `pkill -HUP clipleafd`) checks the file and restarts into it, about a second and a half after the last signal; a broken file is logged and the running config kept.
@@ -171,6 +173,8 @@ A pop-up that stays running hidden and appears instantly on a keybinding. Bind t
 ```
 bind = SUPER, V, exec, clipleaf-default-gui-ctl toggle   # Hyprland
 ```
+
+To make the first toggle instant too, start the GUI hidden with the session: `exec-once = clipleaf-default-gui` (Hyprland; sway: `exec`, niri: `spawn-at-startup`).
 
 `clipleaf-default-gui-ctl [show|hide|toggle|quit]` (no argument = toggle). Esc or a click outside the pop-up closes it. Pick an entry with a click, or with the arrow keys and Enter: it goes back on the clipboard, the pop-up closes, and the daemon pastes it into the app that had focus. The paste button at the bottom turns auto-paste on and off, and remembers it.
 

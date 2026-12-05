@@ -22,7 +22,6 @@
   - A few styling options in TOML
 - `clipleafctl`
   - Control the daemon from scripts: status, list, search, print, restore, pin, delete and clear entries
-  - `clipleafctl start [--include-gui]`: start the daemon if it isn't running and warm up the GUI, one line for an autostart
   - Output for dmenu-style pickers like fuzzel, rofi and wofi
 - `copy`
   - `--file`: copy files the way a file manager does, so they paste into Nautilus, Dolphin or an upload dialog

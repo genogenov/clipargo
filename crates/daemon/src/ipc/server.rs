@@ -19,7 +19,7 @@ use crate::{
 };
 
 pub struct IpcServer {
-    _runtime_lock: File,
+    runtime_lock: Option<File>,
     shutdown: Arc<EventFd>,
     socket_path: PathBuf,
     listener: Option<JoinHandle<()>>,
@@ -47,7 +47,7 @@ impl IpcServer {
         let shutdown = Arc::new(EventFd::new()?);
 
         Ok(Self {
-            _runtime_lock: lock,
+            runtime_lock: Some(lock),
             listener: None,
             socket_path,
             shutdown,
@@ -87,6 +87,10 @@ impl IpcServer {
 
         self.listener = Some(handle);
         Ok(())
+    }
+
+    pub fn take_runtime_lock(&mut self) -> Option<File> {
+        self.runtime_lock.take()
     }
 
     pub fn shutdown(&mut self) {

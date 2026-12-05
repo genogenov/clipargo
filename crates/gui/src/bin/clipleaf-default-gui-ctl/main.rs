@@ -88,6 +88,8 @@ fn spawn_gui() -> io::Result<()> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .arg("--show")
+        // not the caller's directory: a running GUI would keep its filesystem from unmounting
+        .current_dir("/")
         .process_group(0)
         .spawn()
         .map_err(|e| io::Error::new(e.kind(), format!("Error while starting gui from {} : {e}", path.display())))?;
