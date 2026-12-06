@@ -220,7 +220,7 @@ See [IPC protocol](docs/PROTOCOL.md) to build your own UI or scripts on top of t
 
 For a detailed explanation, see [Architecture](docs/ARCHITECTURE.md).
 
-- **Its own Wayland client**: written in Rust, speaking the wire protocol directly, with no libwayland. The core library, `copy` and `paste` have zero dependencies. `unsafe` is kept to a few named places, mostly system calls, and the history service forbids it entirely.
+- **Its own Wayland client**: written in Rust, speaking the wire protocol directly, with no libwayland. The core library, `copy` and `paste` have zero dependencies.
 - **Zero-copy serving**: pastes of large data are served with `splice`, so the bytes never pass through the memory of the program serving them; the history service reads each copy once, to checksum and store it. The process that keeps a copy available uses about 1 MB of its own memory, whatever its size; large data waits in a temporary file.
 - **A history service that never blocks**: one `poll` loop owns the Wayland connection, while fetching, storage, thumbnails and pastes run on their own threads. A slow or stuck app delays only its own entry, and when idle the service doesn't wake up at all.
 - **Its own storage**: an in-memory index backed by a checksummed write-ahead log and payload files, instead of a database.
