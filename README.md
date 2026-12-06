@@ -196,8 +196,9 @@ clipleaf needs a compositor with a data-control protocol: `ext_data_control_mana
 
 Dependencies:
 
-- The command-line tools (`clipleaf-copy`, `clipleaf-paste`) and the history service (`clipleafd`) need no libraries beyond the base system at runtime. To build, they need Rust ≥ 1.88 (`clipleafd`: 1.89).
-- The popup, `clipleaf-default-gui`, also needs GTK ≥ 4.18 and gtk4-layer-shell ≥ 1.0.4, and Rust ≥ 1.93 to build. Arch and Debian 13 have them (both checked in CI); Debian 12 and Ubuntu 24.04 are too old.
+- Building any of them needs Rust ≥ 1.93.
+- The command-line tools (`clipleaf-copy`, `clipleaf-paste`) and the history service (`clipleafd`) need no libraries beyond the base system at runtime.
+- The popup, `clipleaf-default-gui`, also needs GTK ≥ 4.18 and gtk4-layer-shell ≥ 1.0.4. Arch and Debian 13 have them (both checked in CI); Debian 12 and Ubuntu 24.04 are too old.
 - systemd is optional: the [quick start](#quick-start) can use it to start the history service, but any way of starting it at login works.
 
 ## Documentation

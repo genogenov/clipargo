@@ -30,16 +30,16 @@ jobs:
       - run: cargo test --workspace --exclude clipleaf-default-gui
       - run: cargo build --release
 
-  # The oldest Rust each package declares in `rust-version` (crates/*/Cargo.toml) must build it,
-  # so a newer std API or language feature can't raise the floor unnoticed.
+  # The workspace `rust-version` (Cargo.toml) must build everything, so a newer std API or
+  # language feature can't raise the floor unnoticed. The popup needs GTK >= 4.18, which this
+  # runner lacks: the Debian job checks it with the same toolchain.
   msrv:
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - run: rustup toolchain install 1.88 1.89 --profile minimal
-      - run: cargo +1.88 check --locked -p clipleaf-copy -p clipleaf-paste -p clipleaf-ipc --all-targets
-      - run: cargo +1.89 check --locked -p clipleafd --all-targets
+      - run: rustup toolchain install 1.93 --profile minimal
+      - run: cargo +1.93 check --locked --workspace --exclude clipleaf-default-gui --all-targets
 
   cross-check:
     timeout-minutes: 15

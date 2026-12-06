@@ -234,5 +234,5 @@ flowchart LR
 ## Testing
 
 - **Over 500 tests**, mostly integration tests that run the real binaries against `tests-common`: a Wayland test compositor for user scenarios, and a scripted byte-level peer that sends malformed, split or out-of-order messages.
-- **CI:** formatting, clippy in debug and release with warnings as errors, tests on x86_64 and aarch64, the popup built on Arch and Debian 13, a build with each package's oldest supported Rust, and clippy on 8 cross targets: i686, armv7, powerpc64le, s390x, riscv64, loongarch64, sparc64 and x86_64 musl.
+- **CI:** formatting, clippy in debug and release with warnings as errors, tests on x86_64 and aarch64, the popup built on Arch and Debian 13, a build with the oldest supported Rust (1.93), and clippy on 8 cross targets: i686, armv7, powerpc64le, s390x, riscv64, loongarch64, sparc64 and x86_64 musl.
 - **Benchmarks:** [`bench/bench.sh`](../bench/bench.sh) runs everything in a private headless sway.
