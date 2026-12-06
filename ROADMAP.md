@@ -1,10 +1,10 @@
-# Todo
+# Roadmap
 
 - History daemon `clipleafd`
   - Case-insensitive search over the full content of every entry, file names included
   - More settings: a per-entry size limit, image type preferences, extra fetched types, BLAKE3 hashing, preview length
   - Restart into a changed `config.toml` on its own, without `systemctl --user reload`
-  - Password manager copies: keep them in memory only, with an expiry, masked in the UIs
+  - Password manager copies (with `record_passwords`): an option to keep them in memory only, with an expiry
   - Larger histories (tens of thousands of entries) need a leaner in-memory index
   - Thumbnails made in a separate helper process with kernel memory and time limits, so a bad image can't take the daemon down
   - WebP thumbnails

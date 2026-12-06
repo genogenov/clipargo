@@ -1,29 +1,58 @@
 # Benchmarks
 
-These benchmarks check that clipleaf is at least as fast as the great wl-clipboard, which is already plenty fast for all practical intents and purposes.
+| Paste | Open the popup | Idle CPU | History service memory |
+| :---: | :---: | :---: | :---: |
+| **< 1 ms** | **~7 ms** | **0 wakeups** | **0.7 MiB** |
 
-Median times and memory measured with [`bench/bench.sh`](bench/bench.sh), which compares clipleaf directly against wl-clipboard by running both with [hyperfine](https://github.com/sharkdp/hyperfine) against a private headless sway. Every row is the same behavior in both tools: copies offer the same five text types without type detection, and each paste reads from the same tool's copy. Payloads up to 1 MiB are random base64 text; the 100 MiB payload is random bytes. 128 KiB is clipleaf's threshold between holding a copy in memory and spilling it to a temporary file, so the 1 MiB and 100 MiB rows take the file path.
+Everything below is measured with [`bench/bench.sh`](bench/bench.sh) in a private headless sway, so anyone can repeat it (see [Reproduce](#reproduce)). Times are medians measured with [hyperfine](https://github.com/sharkdp/hyperfine).
 
-| | clipleaf time | wl-clipboard time | clipleaf memory | wl-clipboard memory |
-| --- | ---: | ---: | ---: | ---: |
-| Copy a 29 B text argument<br>`clipleaf-copy <text>`<br>`wl-copy <text>` | 2.23 ms | 2.55 ms | 0.9 MiB | 0.6 MiB |
-| Copy 40 B from stdin<br>`clipleaf-copy`<br>`wl-copy -t text/plain` | 2.41 ms | 4.28 ms | 0.9 MiB | 0.6 MiB |
-| Copy 100 B from stdin<br>`clipleaf-copy`<br>`wl-copy -t text/plain` | 2.32 ms | 4.29 ms | 1.0 MiB | 0.6 MiB |
-| Copy 1 KiB from stdin<br>`clipleaf-copy`<br>`wl-copy -t text/plain` | 2.38 ms | 4.36 ms | 0.9 MiB | 0.6 MiB |
-| Copy 1 MiB from stdin<br>`clipleaf-copy`<br>`wl-copy -t text/plain` | 3.23 ms | 4.75 ms | 1.0 MiB | 0.6 MiB |
-| Copy 100 MiB from stdin<br>`clipleaf-copy`<br>`wl-copy -t text/plain` | 29.55 ms | 32.70 ms | 1.0 MiB | 0.6 MiB |
-| Paste 40 B to `/dev/null`<br>`clipleaf-paste -t text/plain`<br>`wl-paste -n -t text/plain` | 0.70 ms | 1.68 ms | 1.9 MiB | 3.6 MiB |
-| Paste 100 B to `/dev/null`<br>`clipleaf-paste -t text/plain`<br>`wl-paste -n -t text/plain` | 0.66 ms | 1.22 ms | 1.9 MiB | 3.6 MiB |
-| Paste 1 KiB to `/dev/null`<br>`clipleaf-paste -t text/plain`<br>`wl-paste -n -t text/plain` | 0.72 ms | 0.76 ms | 1.9 MiB | 3.6 MiB |
-| Paste 1 MiB to `/dev/null`<br>`clipleaf-paste -t text/plain`<br>`wl-paste -n -t text/plain` | 0.75 ms | 1.52 ms | 1.9 MiB | 3.6 MiB |
-| Paste 100 MiB to `/dev/null`<br>`clipleaf-paste -t text/plain`<br>`wl-paste -n -t text/plain` | 1.76 ms | 4.69 ms | 1.9 MiB | 3.6 MiB |
-| Paste 100 B to a file<br>`clipleaf-paste -t text/plain`<br>`wl-paste -n -t text/plain` | 0.66 ms | 0.67 ms | 2.1 MiB | 3.6 MiB |
-| Paste 1 KiB to a file<br>`clipleaf-paste -t text/plain`<br>`wl-paste -n -t text/plain` | 0.69 ms | 1.45 ms | 2.2 MiB | 3.6 MiB |
-| Paste 1 MiB to a file<br>`clipleaf-paste -t text/plain`<br>`wl-paste -n -t text/plain` | 1.06 ms | 2.12 ms | 1.9 MiB | 3.6 MiB |
-| Paste 100 MiB to a file<br>`clipleaf-paste -t text/plain`<br>`wl-paste -n -t text/plain` | 20.84 ms | 22.91 ms | 1.9 MiB | 3.6 MiB |
+## Copy and paste
 
-Memory is resident memory (RSS). For copies it is the background process that keeps the copy available until the next copy; for pastes it is the median peak of 5 runs, and for wl-paste, which runs `cat`, the larger of the two processes.
+Payloads up to 1 MiB are random base64 text; the 100 MiB payload is random bytes. Copies of up to 128 KiB are kept in memory, and larger ones are written to a temporary file, so the 1 MiB and 100 MiB rows take the file path. Each paste reads from a `clipleaf-copy` of the same data.
 
-100 runs per case (20 for 100 MiB) on an Intel Core i9-14900HX pinned to its performance cores, Linux 7.2.8, sway 1.12, wl-clipboard 2.3.0, hyperfine 1.20.0.
+| | Time | Memory |
+| --- | ---: | ---: |
+| Copy a 29 B text argument<br>`clipleaf-copy <text>` | 2.44 ms | 1.0 MiB |
+| Copy 40 B from stdin<br>`clipleaf-copy` | 2.40 ms | 0.9 MiB |
+| Copy 100 B from stdin<br>`clipleaf-copy` | 2.42 ms | 0.9 MiB |
+| Copy 1 KiB from stdin<br>`clipleaf-copy` | 2.38 ms | 0.9 MiB |
+| Copy 1 MiB from stdin<br>`clipleaf-copy` | 3.17 ms | 1.0 MiB |
+| Copy 100 MiB from stdin<br>`clipleaf-copy` | 28.77 ms | 0.9 MiB |
+| Paste 40 B to a file<br>`clipleaf-paste -t text/plain` | 0.96 ms | 2.0 MiB |
+| Paste 100 B to a file<br>`clipleaf-paste -t text/plain` | 0.70 ms | 2.0 MiB |
+| Paste 1 KiB to a file<br>`clipleaf-paste -t text/plain` | 0.68 ms | 2.0 MiB |
+| Paste 1 MiB to a file<br>`clipleaf-paste -t text/plain` | 1.02 ms | 2.0 MiB |
+| Paste 100 MiB to a file<br>`clipleaf-paste -t text/plain` | 19.64 ms | 2.0 MiB |
 
-To reproduce, install sway 1.11+, wl-clipboard, hyperfine and GNU time, then run `bench/bench.sh`, pinned to fast cores with `taskset` on hybrid CPUs (`taskset -c 0-15 bench/bench.sh` here). `bench/bench.sh --help` lists the options, including `--compositor host` to use the running compositor.
+A copy's time is until the command returns; the copy then keeps the data available from a small background process, whose resident memory is the copy's Memory column. A paste's memory is the median peak resident memory of 5 runs.
+
+## History service and popup
+
+The history service `clipleafd` holds 100 text entries. The history paste is served by the service after the original copy has exited.
+
+| | |
+| --- | ---: |
+| Paste 100 MiB from the history to a file<br>`clipleaf-paste -t text/plain` | 20.23 ms |
+| Open the popup: from `clipleaf-default-gui-ctl show` to its first frame (median, slowest of 20) | 7.38 ms (27.13 ms) |
+| Memory of the history service with 100 entries: private (resident) | 0.7 MiB (4.4 MiB) |
+| Memory of the history service after serving 100 MiB: private (resident) | 0.7 MiB (4.4 MiB) |
+| Memory of the popup while hidden: private (resident) | 45.3 MiB (346.3 MiB) |
+| The idle history service over 30 s: wakeups, CPU time | 0, 0 ms |
+
+- **Wakeups** count every context switch of every clipleafd thread. When nothing is copied, it sleeps in the kernel until something happens: no timers, no polling.
+- **Private memory** is resident memory that isn't a mapped file. Resident memory also counts shared libraries, which every program using them shares; for the popup that is mostly GTK and the graphics driver.
+- **The popup's first frame** is timed from the Wayland messages it sends, so it is when the frame is handed to the compositor. The popup opens centered here, because a headless sway has no pointer.
+
+## Setup
+
+- **Runs:** 100 per case, 20 for 100 MiB. 20 popup opens.
+- **Machine:** Intel Core i9-14900HX, pinned to its performance cores. Linux 7.3.6, sway 1.12, hyperfine 2.0.0.
+- **Compositors:** copy and paste use sway's software renderer; the history service and popup get a fresh sway with its default renderer, so the popup draws the way it does on a desktop.
+
+## Reproduce
+
+```sh
+bench/bench.sh                  # on hybrid CPUs, pin it to the fast cores: taskset -c 0-15 bench/bench.sh
+```
+
+It needs sway 1.11+, hyperfine, GNU time, procps and a Rust toolchain, and lists anything missing with the package to install. The popup also needs the GTK 4 and gtk4-layer-shell development files; `--skip-gui` skips it. `bench/bench.sh --help` lists the options.
