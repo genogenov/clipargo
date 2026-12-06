@@ -80,6 +80,8 @@ For a compositor that starts `graphical-session.target`: Hyprland, KDE Plasma, n
 systemctl --user enable --now clipleafd
 ```
 
+If you start sway directly, without uwsm or sway-systemd, `graphical-session.target` never starts and neither does the service: use option 2.
+
 </details>
 
 <details>
@@ -119,12 +121,12 @@ clipleafd
 
 More details in [Configuration](docs/CONFIGURATION.md#clipleafd-history-service).
 
-**3. Bind a key to the popup.** `clipleaf-default-gui-ctl toggle` opens the popup, or closes it if it's open:
+**3. Bind a key to the popup.** `clipleaf-default-gui-ctl toggle` opens the popup, or closes it if it's open. These examples use Super+V, but any key you like works:
 
 | Compositor | Config line |
 | --- | --- |
 | Hyprland | `bind = SUPER, V, exec, clipleaf-default-gui-ctl toggle` |
-| sway | `bindsym $mod+v exec clipleaf-default-gui-ctl toggle` |
+| sway | `bindsym --no-warn $mod+v exec clipleaf-default-gui-ctl toggle` (`--no-warn`: sway's default config binds $mod+v too) |
 | niri | `Mod+V { spawn "clipleaf-default-gui-ctl" "toggle"; }` (in the `binds` block) |
 
 That's it: copy something, press the key, pick an entry. In the popup:
@@ -140,7 +142,7 @@ That's it: copy something, press the key, pick an entry. In the popup:
 | Esc | Clear the search; with no search text, close the popup |
 | Any other key | Types into the search, which filters the history as you type |
 
-**4. Optional: make the first open instant too.** The key starts the popup if it isn't running, and once started it stays in the background, so only the very first open waits for it to start. Starting it hidden with your session removes that wait:
+**4. Optional: make the first open instant too.** The key starts the popup if it isn't running, and once started it stays in the background, so only the very first open waits for it to start. Starting it hidden with your session removes that wait, from your next login on:
 
 - **Hyprland:**
 
@@ -182,7 +184,24 @@ Coming soon.
 
 ### Build and install from source
 
-You need Rust ≥ 1.93, plus the development files of GTK ≥ 4.18 and gtk4-layer-shell ≥ 1.0.4 ([details](#requirements)). This installs the programs into `/usr/local/bin` and the systemd service into `/usr/local/lib/systemd/user`:
+**1. Install the build dependencies:** Rust ≥ 1.93, a C compiler, pkg-config, git, and the development files of GTK ≥ 4.18 and gtk4-layer-shell ≥ 1.0.4 ([details](#requirements)).
+
+Arch:
+
+```sh
+sudo pacman -S --needed git rust pkgconf gtk4 gtk4-layer-shell
+```
+
+Debian 13: its own Rust (1.85) is too old, so this installs Rust through rustup:
+
+```sh
+sudo apt install build-essential pkg-config git libgtk-4-dev libgtk4-layer-shell-dev rustup
+rustup default stable
+```
+
+Other distros: the same packages under their names there, and Rust from [rustup](https://rustup.rs) if the distro's is older than 1.93.
+
+**2. Build and install.** This puts the programs into `/usr/local/bin` and the systemd service into `/usr/local/lib/systemd/user`:
 
 ```sh
 git clone https://github.com/genogenov/clipleaf && cd clipleaf
@@ -190,6 +209,30 @@ cargo build --release -p clipleafd -p clipleaf-copy -p clipleaf-paste -p cliplea
 sudo install -Dm755 -t /usr/local/bin target/release/{clipleafd,clipleaf-copy,clipleaf-paste,clipleaf-default-gui,clipleaf-default-gui-ctl}
 sudo install -Dm644 -t /usr/local/lib/systemd/user dist/systemd/clipleafd.service
 ```
+
+<details>
+<summary><b>Update or uninstall</b></summary>
+
+To update, pull, then build and install again as above, and restart both programs:
+
+```sh
+git pull
+# the cargo build and the two sudo install lines from step 2
+systemctl --user restart clipleafd   # or restart it the way you started it
+clipleaf-default-gui-ctl quit        # the popup starts again on the next key press
+```
+
+To uninstall:
+
+```sh
+systemctl --user disable --now clipleafd
+clipleaf-default-gui-ctl quit
+sudo rm /usr/local/bin/{clipleafd,clipleaf-copy,clipleaf-paste,clipleaf-default-gui,clipleaf-default-gui-ctl} /usr/local/lib/systemd/user/clipleafd.service
+```
+
+This keeps your history (`~/.local/state/clipleaf`) and settings (`~/.config/clipleaf`): delete those folders too to remove everything.
+
+</details>
 
 ## Requirements
 
@@ -211,7 +254,7 @@ Dependencies:
 
 - Building any of them needs Rust ≥ 1.93.
 - The command-line tools (`clipleaf-copy`, `clipleaf-paste`) and the history service (`clipleafd`) need no libraries beyond the base system at runtime.
-- The popup, `clipleaf-default-gui`, also needs GTK ≥ 4.18 and gtk4-layer-shell ≥ 1.0.4. Arch and Debian 13 have them (both checked in CI); Debian 12 and Ubuntu 24.04 are too old.
+- The popup, `clipleaf-default-gui`, also needs GTK ≥ 4.18 and gtk4-layer-shell ≥ 1.0.4. Arch and Debian 13 have them (both checked in CI, Debian with Rust from rustup, since its own is 1.85); Debian 12 and Ubuntu 24.04 are too old.
 - systemd is optional: the [quick start](#quick-start) can use it to start the history service, but any way of starting it at login works.
 
 ## Documentation
