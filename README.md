@@ -172,6 +172,8 @@ That's it: copy something, press the key, pick an entry. In the popup:
   clipleaf-default-gui
   ```
 
+**5. Optional: make it yours.** Everything works without a config file. To change how it looks or behaves, see [Configuration](docs/CONFIGURATION.md) for the settings and [Styling](docs/STYLING.md) for colors, fonts and spacing.
+
 ## Installation
 
 ### From a package
