@@ -127,7 +127,18 @@ More details in [Configuration](docs/CONFIGURATION.md#clipleafd-history-service)
 | sway | `bindsym $mod+v exec clipleaf-default-gui-ctl toggle` |
 | niri | `Mod+V { spawn "clipleaf-default-gui-ctl" "toggle"; }` (in the `binds` block) |
 
-That's it: copy something, press the key, pick an entry.
+That's it: copy something, press the key, pick an entry. In the popup:
+
+| Key | Action |
+| --- | --- |
+| ↑ ↓ | Move between entries (Page Up and Page Down jump further) |
+| Enter | Pick the entry: it goes on the clipboard and is pasted into your app (auto-paste is on by default) |
+| Ctrl+P | Pin or unpin the entry |
+| Delete | Delete the entry (Shift+Delete when the search text has the cursor inside it) |
+| Ctrl+Shift+Delete | Clear the history, except pinned entries (press it again to confirm) |
+| Ctrl+Page Up, Ctrl+Page Down | Previous or next page |
+| Esc | Clear the search; with no search text, close the popup |
+| Any other key | Types into the search, which filters the history as you type |
 
 **4. Optional: make the first open instant too.** The key starts the popup if it isn't running, and once started it stays in the background, so only the very first open waits for it to start. Starting it hidden with your session removes that wait:
 
