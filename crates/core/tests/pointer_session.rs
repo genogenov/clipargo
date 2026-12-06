@@ -697,7 +697,7 @@ fn without_an_enter_the_deadline_places_on_the_dummy_surfaces_output_without_a_p
     let located = rig.locate_and_map();
     let deadline = rig.session.next_deadline().expect("a deadline while locating");
     assert!(deadline > Instant::now());
-    assert!(deadline <= Instant::now() + Duration::from_millis(20));
+    assert!(deadline <= Instant::now() + Duration::from_millis(250));
     assert!(rig.session.on_timeout(Instant::now()).is_none(), "before the deadline");
 
     rig.send(&[surface_enter(located.dummy.surface, rig.ids.output(OUTPUT_A))]);

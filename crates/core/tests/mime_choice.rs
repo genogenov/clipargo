@@ -1,6 +1,6 @@
 //! Which types `paste` picks by default (`pick_best_mime`) and which ones the daemon fetches
-//! (`pick_fetch_mimes`): the best text, the best image, every file-list type, and the KDE cut
-//! marker whenever a file list is fetched.
+//! (`pick_fetch_mimes`): the best plain text, the best rich text (html, markdown), the best image,
+//! every file-list type, and the KDE cut marker whenever a file list is fetched.
 
 use clipleaf_core::{pick_best_mime, pick_fetch_mimes};
 
@@ -17,7 +17,7 @@ fn best(offered: &[&'static str]) -> Option<&'static str> {
 }
 
 #[test]
-fn the_best_text_and_the_best_image_are_fetched_and_nothing_else() {
+fn the_best_plain_text_rich_text_and_image_are_fetched_and_nothing_else() {
     let offered = [
         "application/x-qt-image",
         "image/jpeg",
@@ -28,14 +28,26 @@ fn the_best_text_and_the_best_image_are_fetched_and_nothing_else() {
         "UTF8_STRING",
         "chromium/x-source-url",
     ];
-    // Stored in display order: the image before the text.
-    assert_eq!(fetch(&offered), ["image/png", "text/plain;charset=utf-8"]);
+    // Stored in display order: the image, then plain text before html.
+    assert_eq!(fetch(&offered), ["image/png", "text/plain;charset=utf-8", "text/html"]);
+}
+
+#[test]
+fn rich_text_is_kept_next_to_plain_text_but_other_text_types_are_not() {
+    // Firefox offers html before plain text.
+    assert_eq!(
+        fetch(&["text/_moz_htmlcontext", "text/x-moz-url-priv", "text/html", "text/plain;charset=utf-8"]),
+        ["text/plain;charset=utf-8", "text/html"]
+    );
+    assert_eq!(fetch(&["text/markdown", "UTF8_STRING"]), ["UTF8_STRING", "text/markdown"]);
+    assert_eq!(fetch(&["text/plain", "text/rtf", "text/plain;charset=utf-16"]), ["text/plain"]);
 }
 
 #[test]
 fn text_falls_back_to_html_then_other_text_then_utf16() {
     assert_eq!(fetch(&["text/x-moz-url", "text/html"]), ["text/html"]);
     assert_eq!(fetch(&["text/plain;charset=utf-16", "text/x-moz-url"]), ["text/x-moz-url"]);
+    assert_eq!(fetch(&["text/plain;charset=utf-16", "text/html"]), ["text/html"]);
     assert_eq!(
         fetch(&["application/octet-stream", "text/plain;charset=utf-16"]),
         ["text/plain;charset=utf-16"]

@@ -189,7 +189,7 @@ pub fn pick_best_mime<S: AsRef<str>>(mimes: &[S]) -> Option<Mime<&S>> {
 }
 
 pub fn pick_fetch_mimes<S: AsRef<str> + Clone>(mimes: &[S], cap_known: usize) -> Vec<Mime<S>> {
-    let (mut text, mut image) = (None::<Mime<&S>>, None::<Mime<&S>>);
+    let (mut text, mut rich, mut image) = (None::<Mime<&S>>, None::<Mime<&S>>, None::<Mime<&S>>);
     let mut files = Vec::new();
     let mut file_modifier = None::<Mime<&S>>;
     // let mut rest = Vec::new();
@@ -198,11 +198,11 @@ pub fn pick_fetch_mimes<S: AsRef<str> + Clone>(mimes: &[S], cap_known: usize) ->
             Mime {
                 kind: MimeKind::Password, ..
             } => return Vec::new(),
+            k @ Mime { kind, .. } if kind == MimeKind::Text && text.as_ref().is_none_or(|a| k.is_preferred(a)) => text = Some(k),
             k @ Mime { kind, .. }
-                if (kind == MimeKind::Text || kind == MimeKind::TextLike || kind == MimeKind::TextExtended)
-                    && text.as_ref().is_none_or(|a| k.is_preferred(a)) =>
+                if (kind == MimeKind::TextLike || kind == MimeKind::TextExtended) && rich.as_ref().is_none_or(|a| k.is_preferred(a)) =>
             {
-                text = Some(k)
+                rich = Some(k)
             }
             k @ Mime { kind, .. } if kind == MimeKind::Image && image.as_ref().is_none_or(|b| k.is_preferred(b)) => image = Some(k),
             k @ Mime {
@@ -216,12 +216,20 @@ pub fn pick_fetch_mimes<S: AsRef<str> + Clone>(mimes: &[S], cap_known: usize) ->
             _ => {} // a lower-ranked alias or image
         }
     }
+    // Rich text (html, markdown) is kept next to plain text so a restore keeps the formatting. Any other text/* type
+    // (x-moz-url, rtf, ...) or UTF-16 is recorded only when no plain text is offered.
+    let is_rich = |m: &Mime<&S>| types::PREFERRED_TXT_LIKE_MIME_TYPES.contains(&m.mime().as_ref());
+    let (text, rich) = match text {
+        Some(t) => (Some(t), rich.filter(is_rich)),
+        None => (rich, None),
+    };
     let modifier = file_modifier.filter(|_| !files.is_empty());
     let cap = cap_known.saturating_sub(usize::from(modifier.is_some()));
     let mut result: Vec<Mime<S>> = files
         .into_iter() // 1. file lists (in the order the source offered them)
         .chain(image) // 2. the best image type
-        .chain(text) // 3. the best text type
+        .chain(text) // 3. the best plain text type, first so rows and search use it
+        .chain(rich) // 4. the best rich text type
         .take(cap)
         .map(|m| m.as_cloned_mime())
         .collect();

@@ -13,19 +13,19 @@ use clipleaf_test_common::raw::{
 use common::*;
 
 #[test]
-fn a_copy_is_fetched_as_its_best_image_and_text_and_kept_with_their_sizes() {
+fn a_copy_is_fetched_as_its_best_image_plain_and_rich_text_and_kept_with_their_sizes() {
     let mut daemon = Daemon::start();
     let a = daemon.new_offer();
     daemon.send(&[offer(a, &["text/html", UTF8, PNG, "application/x-foo"]), selection(a)]);
 
     let receives = daemon.receives_until(a);
     let mimes: Vec<&str> = receives.iter().map(|r| r.mime.as_str()).collect();
-    assert_eq!(mimes, [PNG, UTF8]);
-    let sizes = [3, 5];
+    assert_eq!(mimes, [PNG, UTF8, "text/html"]);
+    let sizes = [3, 5, 7];
     for (receive, size) in receives.into_iter().zip(sizes) {
         answer(receive, &vec![b'x'; size]);
     }
-    assert_eq!(daemon.next_insert().sizes(), [(PNG, 3), (UTF8, 5)]);
+    assert_eq!(daemon.next_insert().sizes(), [(PNG, 3), (UTF8, 5), ("text/html", 7)]);
 }
 
 #[test]

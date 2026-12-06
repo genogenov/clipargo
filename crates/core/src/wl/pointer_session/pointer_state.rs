@@ -22,8 +22,9 @@ use crate::{
     },
 };
 
-// The compositor answers in 2 ms at p99 (measured on sway), and callers wait on it: longer would be noticed.
-const LOCATE_TIMEOUT: Duration = Duration::from_millis(20);
+// Locating takes two round trips (configure, then enter after our commit).
+// The full wait is paid only when no pointer answers.
+const LOCATE_TIMEOUT: Duration = Duration::from_millis(250);
 // Version 4 is the first with the output name.
 const MIN_OUTPUT_VERSION: u32 = 4;
 
