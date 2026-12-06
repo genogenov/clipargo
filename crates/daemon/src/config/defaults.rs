@@ -41,6 +41,7 @@ impl Default for Recording {
     fn default() -> Self {
         Self {
             idle_timeout_ms: Bounded::new(5000),
+            record_passwords: false,
         }
     }
 }

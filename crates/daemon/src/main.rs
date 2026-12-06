@@ -103,6 +103,7 @@ struct Daemon {
     restore_on_start: bool,
     restore_on_clear: bool,
     track_primary: bool,
+    record_passwords: bool,
     reload_at: Option<Instant>,
     process_signal_efd: &'static EventFd,
     wal_done: Receiver<()>,
@@ -214,6 +215,7 @@ impl Daemon {
             restore_on_start: config.history.restore_on_start,
             restore_on_clear: config.history.restore_on_clear,
             track_primary,
+            record_passwords: config.recording.record_passwords,
             reload_at: None,
             process_signal_efd,
             wal_done,
@@ -254,7 +256,7 @@ impl Daemon {
                     return;
                 }
                 let offered_mimes = offer.offered_mime_types();
-                let fetch_mimes = pick_fetch_mimes(offered_mimes, MAX_FETCHED_TYPES);
+                let fetch_mimes = pick_fetch_mimes(offered_mimes, MAX_FETCHED_TYPES, self.record_passwords);
                 match self
                     .fetch_dispatcher
                     .start_fetch(&mut self.session, is_primary, fetch_mimes, &mut self.jobs, self.seq_counter)

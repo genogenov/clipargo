@@ -188,8 +188,11 @@ pub fn pick_best_mime<S: AsRef<str>>(mimes: &[S]) -> Option<Mime<&S>> {
         .min_by(|a, b| a.cmp_with(b))
 }
 
-pub fn pick_fetch_mimes<S: AsRef<str> + Clone>(mimes: &[S], cap_known: usize) -> Vec<Mime<S>> {
+/// `record_passwords` false: a copy a password manager marks as secret is not fetched at all. True: it is fetched like
+/// any copy, and the marker is kept with it, so a restore offers it as a password again.
+pub fn pick_fetch_mimes<S: AsRef<str> + Clone>(mimes: &[S], cap_known: usize, record_passwords: bool) -> Vec<Mime<S>> {
     let (mut text, mut rich, mut image) = (None::<Mime<&S>>, None::<Mime<&S>>, None::<Mime<&S>>);
+    let mut password = None::<Mime<&S>>;
     let mut files = Vec::new();
     let mut file_modifier = None::<Mime<&S>>;
     // let mut rest = Vec::new();
@@ -197,7 +200,10 @@ pub fn pick_fetch_mimes<S: AsRef<str> + Clone>(mimes: &[S], cap_known: usize) ->
         match classify_mime(m) {
             Mime {
                 kind: MimeKind::Password, ..
-            } => return Vec::new(),
+            } if !record_passwords => return Vec::new(),
+            k @ Mime {
+                kind: MimeKind::Password, ..
+            } => password = Some(k),
             k @ Mime { kind, .. } if kind == MimeKind::Text && text.as_ref().is_none_or(|a| k.is_preferred(a)) => text = Some(k),
             k @ Mime { kind, .. }
                 if (kind == MimeKind::TextLike || kind == MimeKind::TextExtended) && rich.as_ref().is_none_or(|a| k.is_preferred(a)) =>
@@ -224,7 +230,7 @@ pub fn pick_fetch_mimes<S: AsRef<str> + Clone>(mimes: &[S], cap_known: usize) ->
         None => (rich, None),
     };
     let modifier = file_modifier.filter(|_| !files.is_empty());
-    let cap = cap_known.saturating_sub(usize::from(modifier.is_some()));
+    let cap = cap_known.saturating_sub(usize::from(modifier.is_some()) + usize::from(password.is_some()));
     let mut result: Vec<Mime<S>> = files
         .into_iter() // 1. file lists (in the order the source offered them)
         .chain(image) // 2. the best image type
@@ -237,6 +243,11 @@ pub fn pick_fetch_mimes<S: AsRef<str> + Clone>(mimes: &[S], cap_known: usize) ->
         && result.iter().any(|m| m.kind == MimeKind::FileList)
     {
         result.push(modifier.as_cloned_mime());
+    }
+    if let Some(password) = password
+        && !result.is_empty()
+    {
+        result.push(password.as_cloned_mime());
     }
 
     log_debug!("Picked {} fetch MIMEs out of {}", result.len(), mimes.len());

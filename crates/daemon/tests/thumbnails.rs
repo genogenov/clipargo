@@ -153,7 +153,7 @@ fn halves(split_at: u32) -> impl Fn(u32, u32) -> [u8; 3] {
 }
 
 #[test]
-fn a_png_gets_a_thumbnail_that_fits_256_px_and_keeps_its_colours() {
+fn a_png_gets_a_thumbnail_that_fits_256_px_and_keeps_its_colors() {
     // With a text type: the image is stored first, so the thumbnail belongs to type 0.
     let mut daemon = Daemon::start();
     let png = png_rgb(1024, 512, halves(512));

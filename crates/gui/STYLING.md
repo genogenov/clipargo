@@ -5,13 +5,13 @@ The pop-up is plain GTK 4, styled with GTK CSS. Put your rules in `$XDG_CONFIG_H
 ## How it layers
 
 - Your file is loaded on top of the built-in style ([assets/default.css](assets/default.css)). Your rules always win over the built-in ones, whatever their specificity.
-- When you change a property, restyle its states too. Your `.clipleaf-item-button { color: gray; }` also wins over the built-in hover colours of the pin and delete buttons, so add `:hover` rules of your own.
+- When you change a property, restyle its states too. Your `.clipleaf-item-button { color: gray; }` also wins over the built-in hover colors of the pin and delete buttons, so add `:hover` rules of your own.
 - Properties neither file sets come from your GTK theme and `~/.config/gtk-4.0/gtk.css`. For a clean slate, start with `.clipleaf-window * { all: unset; }`: then every property is yours.
 - Every clipleaf class starts with `clipleaf-`, so a GTK theme can't restyle it by accident.
 
-## Recolour
+## Recolor
 
-The built-in style takes all its colours from these variables:
+The built-in style takes all its colors from these variables:
 
 | Variable | Default | Used for |
 | --- | --- | --- |

@@ -460,16 +460,16 @@ fn a_sigterm_during_the_reloads_shutdown_stops_it_without_the_restart() {
     assert!(code(status) == Some(EXIT_OK) || status.signal() == Some(SIGTERM), "{status}");
 }
 
-/// The sample config in the README starts the daemon as it is.
+/// The sample config in docs/CONFIGURATION.md starts the daemon as it is.
 #[test]
-fn the_readme_sample_config_is_valid() {
-    let readme = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md")).unwrap();
-    let sample = readme
+fn the_documented_sample_config_is_valid() {
+    let docs = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/CONFIGURATION.md")).unwrap();
+    let sample = docs
         .split("```toml\n")
         .skip(1)
         .filter_map(|block| block.split_once("```").map(|(toml, _)| toml))
         .find(|toml| toml.contains("[history]"))
-        .expect("a toml block with [history] in the README");
+        .expect("a toml block with [history] in docs/CONFIGURATION.md");
     let state = StateDir::new();
     let file = config_file(&state, "readme", sample);
     let (status, stderr) = run_to_exit(&state, &RuntimeDir::new(), &Launch::config(&file));

@@ -33,6 +33,8 @@ pub struct History {
 pub struct Recording {
     /// A source that sends nothing for this long loses its entry.
     pub idle_timeout_ms: Bounded<100, 600_000>,
+    /// Record copies a password manager marks as secret (x-kde-passwordManagerHint).
+    pub record_passwords: bool,
 }
 
 #[derive(Deserialize, Debug, Clone)]

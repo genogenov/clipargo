@@ -259,7 +259,8 @@ pub fn build_summary(item: &Item, include_thumb: bool) -> EntrySummary {
             Some(ContentKind::Html) => Kind::Html,
             Some(ContentKind::Image) => Kind::Image,
             Some(ContentKind::Markdown) => Kind::Markdown,
-            Some(ContentKind::Password) => Kind::Password,
+            // a marker kept for the restore, not content of its own: the entry shows as its other types
+            Some(ContentKind::Password) => continue,
             Some(ContentKind::Text) => Kind::Text,
             Some(ContentKind::Other) => Kind::Other,
             _ => continue,

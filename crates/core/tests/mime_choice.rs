@@ -9,7 +9,7 @@ fn fetch(offered: &[&'static str]) -> Vec<&'static str> {
 }
 
 fn fetch_capped(offered: &[&'static str], cap: usize) -> Vec<&'static str> {
-    pick_fetch_mimes(offered, cap).iter().map(|m| *m.mime()).collect()
+    pick_fetch_mimes(offered, cap, false).iter().map(|m| *m.mime()).collect()
 }
 
 fn best(offered: &[&'static str]) -> Option<&'static str> {
@@ -144,7 +144,7 @@ fn nothing_known_means_nothing_fetched_and_the_cap_is_honored() {
     assert!(fetch(&["application/x-foo", "chromium/x-web-custom-data"]).is_empty());
     assert!(fetch(&[]).is_empty());
     let offered = ["text/plain", "image/png", "text/uri-list"];
-    let picked: Vec<&str> = pick_fetch_mimes(&offered, 2).iter().map(|m| *m.mime()).collect();
+    let picked: Vec<&str> = pick_fetch_mimes(&offered, 2, false).iter().map(|m| *m.mime()).collect();
     assert_eq!(picked, ["text/uri-list", "image/png"]);
 }
 
