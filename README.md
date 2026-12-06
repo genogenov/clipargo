@@ -6,7 +6,7 @@ Up and running in minutes, with a look and behavior you can tailor to fit your n
 [![CI](https://github.com/genogenov/clipleaf/actions/workflows/ci.yml/badge.svg)](https://github.com/genogenov/clipleaf/actions/workflows/ci.yml)
 [![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-blue)](#license)
 
-[Quick start](#quick-start) · [Configuration](docs/CONFIGURATION.md) · [Command line](docs/CLI.md) · [Benchmarks](BENCHMARKS.md)
+[Quick start](#quick-start) · [Configuration](docs/CONFIGURATION.md) · [Command line](docs/CLI.md) · [Benchmarks](BENCHMARKS.md) · [More docs](#documentation)
 
 <p align="center">
   <img src="docs/demos/rich-text.gif" alt="Copy text, a link and an image, then paste them back from the clipleaf popup" width="900">
@@ -56,17 +56,14 @@ Pick an entry and press Enter: clipleaf pastes it into the app you were using, w
 
 ## Quick start
 
-Distro packages are on the way. Until then, build from source: you need a recent Rust toolchain and the GTK 4 and gtk4-layer-shell development files ([versions](#requirements)).
+**1. Install clipleaf:** see [Installation](#installation).
 
-**1. Build and install** into `~/.local/bin` (make sure it's on your `PATH`):
+**2. Start the history service** with your session. There are two ways to set it up: 1. as a systemd service, or 2. with your compositor's autostart.
 
-```sh
-git clone https://github.com/genogenov/clipleaf && cd clipleaf
-cargo build --release -p clipleafd -p clipleaf-copy -p clipleaf-paste -p clipleaf-default-gui
-install -Dm755 -t ~/.local/bin target/release/{clipleafd,clipleaf-copy,clipleaf-paste,clipleaf-default-gui,clipleaf-default-gui-ctl}
-```
+<details>
+<summary><b>1. systemd</b></summary>
 
-**2. Start the history service** with your session:
+For a compositor that starts `graphical-session.target`: Hyprland, KDE Plasma, niri with `niri-session`, sway with sway-systemd or uwsm.
 
 ```sh
 mkdir -p ~/.config/systemd/user
@@ -74,7 +71,44 @@ sed "s|/usr/bin/clipleafd|$HOME/.local/bin/clipleafd|" dist/systemd/clipleafd.se
 systemctl --user daemon-reload && systemctl --user enable --now clipleafd
 ```
 
-This needs a compositor that starts `graphical-session.target` (Hyprland, KDE Plasma, niri with `niri-session`, sway with sway-systemd or uwsm). Otherwise start `clipleafd` from your compositor's config: [other ways](docs/CONFIGURATION.md#clipleafd-history-daemon).
+</details>
+
+<details>
+<summary><b>2. Your compositor's autostart</b></summary>
+
+Hyprland:
+
+```ini
+exec-once = clipleafd
+```
+
+or in a Lua config:
+
+```lua
+hl.on("hyprland.start", function() hl.exec_cmd("clipleafd") end)
+```
+
+sway:
+
+```
+exec clipleafd
+```
+
+niri:
+
+```kdl
+spawn-at-startup "clipleafd"
+```
+
+Anything else: run it once when your session starts:
+
+```sh
+clipleafd
+```
+
+</details>
+
+More details in [Configuration](docs/CONFIGURATION.md#clipleafd-history-daemon).
 
 **3. Bind a key to the popup:**
 
@@ -84,7 +118,49 @@ This needs a compositor that starts `graphical-session.target` (Hyprland, KDE Pl
 | sway | `bindsym $mod+v exec clipleaf-default-gui-ctl toggle` |
 | niri | `Mod+V { spawn "clipleaf-default-gui-ctl" "toggle"; }` (in the `binds` block) |
 
-That's it: copy something, press the key, pick an entry. To make the very first open instant as well, also start `clipleaf-default-gui` with your session (Hyprland `exec-once`, sway `exec`, niri `spawn-at-startup`).
+That's it: copy something, press the key, pick an entry.
+
+**4. Optional: make the first open instant too.** The key starts the popup if it isn't running, and once started it stays in the background, so only the very first open waits for it to start. Starting it hidden with your session removes that wait:
+
+- **Hyprland:**
+
+  ```ini
+  exec-once = clipleaf-default-gui
+  ```
+
+  or in a Lua config:
+
+  ```lua
+  hl.on("hyprland.start", function() hl.exec_cmd("clipleaf-default-gui") end)
+  ```
+
+- **sway:**
+
+  ```
+  exec clipleaf-default-gui
+  ```
+
+- **niri:**
+
+  ```kdl
+  spawn-at-startup "clipleaf-default-gui"
+  ```
+
+- **Anything else:** run it once when your session starts:
+
+  ```sh
+  clipleaf-default-gui
+  ```
+
+## Installation
+
+Distro packages are on the way. Until then, build from source: you need a recent Rust toolchain and the GTK 4 and gtk4-layer-shell development files ([versions](#requirements)). This installs into `~/.local/bin`; make sure it's on your `PATH`:
+
+```sh
+git clone https://github.com/genogenov/clipleaf && cd clipleaf
+cargo build --release -p clipleafd -p clipleaf-copy -p clipleaf-paste -p clipleaf-default-gui
+install -Dm755 -t ~/.local/bin target/release/{clipleafd,clipleaf-copy,clipleaf-paste,clipleaf-default-gui,clipleaf-default-gui-ctl}
+```
 
 ## Requirements
 
@@ -116,6 +192,14 @@ Dependencies:
 - [Benchmarks](BENCHMARKS.md): how fast it is, and how to measure it yourself
 - [Architecture](docs/ARCHITECTURE.md): the components, the tech stack and the engineering choices behind them
 - [Control protocol](crates/ipc/PROTOCOL.md): build your own UI or script on top of the history service
+
+## Styling
+
+See [Styling](crates/gui/STYLING.md) for the popup's CSS classes, states and color variables.
+
+## IPC protocol
+
+See [IPC protocol](crates/ipc/PROTOCOL.md) to build your own UI or scripts on top of the history service.
 
 ## How it works
 
