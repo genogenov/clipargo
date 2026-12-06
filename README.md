@@ -1,8 +1,34 @@
 # clipleaf
 
+A lightweight, [blazing fast](BENCHMARKS.md), all-in-one clipboard manager for Linux on Wayland.
+
+<p align="center">
+  <img src="docs/demos/rich-text.gif" alt="Copy text, a link and an image, then paste them back from the clipleaf popup" width="900">
+</p>
+
+Customizable visual styles (via CSS):
+<p align="center">
+  <img src="docs/demos/screenshot-dark.png" alt="A dark themed look" width="450">
+  <img src="docs/demos/screenshot-light.png" alt="A light themed look" width="450">
+</p>
+
+Search and page across the entire clipboard history:
+<p align="center">
+  <img src="docs/demos/search.gif" alt="Searching the clipboard history" width="450">
+</p>
+
+**Choose what gets pasted.** Apps often put several formats on the clipboard at once: rich and plain text, an image and its HTML, files and their paths. clipleaf keeps them all, and a key press picks which one gets pasted. *(Opt-in: `type_switcher = true`, see [Configuration](#clipleaf-default-gui-in-progress).)*
+<p align="center">
+  <img src="docs/demos/type-switch.gif" alt="The same entry pasted into a document twice: formatted, then as plain text after pressing the left arrow key" width="900">
+</p>
+
+**Auto-paste that works in terminals too.** Pick an entry and press Enter: clipleaf types the paste for you, Ctrl+Shift+V in terminals and Ctrl+V everywhere else, using your own keyboard layout. No keys to press, no delays to tune. *(See [Auto-paste](#auto-paste).)*
+<p align="center">
+  <img src="docs/demos/terminal-paste.gif" alt="A command copied in the browser is picked from the clipleaf popup and appears at a terminal prompt" width="900">
+</p>
+
 [![CI](https://github.com/genogenov/clipleaf/actions/workflows/ci.yml/badge.svg)](https://github.com/genogenov/clipleaf/actions/workflows/ci.yml)
 
-A lightweight, [blazing fast](BENCHMARKS.md), all-in-one clipboard manager for Linux on Wayland.
 
 - **CLI tools** to copy and paste text, images and any other data
 - **Persistent history** that keeps every copy across reboots and keeps the clipboard alive after the source app closes (works today, control interface in progress)
@@ -193,7 +219,7 @@ text_chars = 700
 thumb_height = 200
 ```
 
-With `position = "pointer"` the pop-up opens with its top-left corner at the mouse pointer, on the pointer's monitor. It needs `zwlr_layer_shell_v1` and `wl_output` version 4. If the compositor doesn't report the pointer within 20 ms (for example while sway's or niri's hide-when-typing option hides it), the pop-up opens centered; without `zwlr_layer_shell_v1` (GNOME) it always opens centered. A click beside the card or Esc closes it; a click on another monitor goes to the app there. Hyprland fades layer surfaces in by default: a layer rule for the namespace `clipleaf-default-gui` turns that off.
+With `position = "pointer"` the pop-up opens with its top-left corner at the mouse pointer, on the pointer's monitor. It needs `zwlr_layer_shell_v1` and `wl_output` version 4. If the compositor doesn't report the pointer within 250 ms (for example while sway's or niri's hide-when-typing option hides it), the pop-up opens centered; without `zwlr_layer_shell_v1` (GNOME) it always opens centered. A click beside the card or Esc closes it; a click on another monitor goes to the app there. Hyprland fades layer surfaces in by default: a layer rule for the namespace `clipleaf-default-gui` turns that off.
 
 Styles can be overridden in `$XDG_CONFIG_HOME/clipleaf-default-gui/style.css` (or `~/.config/clipleaf-default-gui/style.css`): see [crates/gui/STYLING.md](crates/gui/STYLING.md) for the class names, states and colour variables.
 
