@@ -16,13 +16,13 @@ use common::{ChunkReader, Frame, XorShift, raw_frame, read_all_frames};
 /// (type, req_id, body)
 type Expected = (MessageType, u32, Vec<u8>);
 
-const STATUS_REQ: [u8; 2] = [1, 2];
-const LIST_REPLY: [u8; 2] = [2, 3];
+const CLEAR_REQ: [u8; 2] = [1, 6];
+const LIST_REPLY: [u8; 2] = [2, 2];
 const ADDED: [u8; 2] = [4, 1];
 
 fn three_frames() -> (Vec<u8>, Vec<Expected>) {
     let parts = vec![
-        (STATUS_REQ, 7u32, vec![0x80]),
+        (CLEAR_REQ, 7u32, vec![0x80]),
         (ADDED, 0, (0..40u8).collect::<Vec<_>>()),
         (LIST_REPLY, 8, vec![]),
     ];
@@ -47,11 +47,11 @@ fn check(frames: &[Frame], expected: &[Expected]) {
 
 #[test]
 fn one_frame() {
-    let wire = raw_frame(STATUS_REQ, 42, &[0x80]);
+    let wire = raw_frame(CLEAR_REQ, 42, &[0x80]);
     let mut r = FrameReader::new(4096, 1 << 20);
     let mut src = ChunkReader::new(wire, vec![]);
     let frames = read_all_frames(&mut r, &mut src);
-    check(&frames, &[(MessageType::Request(RequestType::Status), 42, vec![0x80])]);
+    check(&frames, &[(MessageType::Request(RequestType::Clear), 42, vec![0x80])]);
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn several_frames_in_one_read() {
 
 #[test]
 fn no_frame_until_header_and_body_are_complete() {
-    let wire = raw_frame(STATUS_REQ, 1, &[1, 2, 3]);
+    let wire = raw_frame(CLEAR_REQ, 1, &[1, 2, 3]);
     let mut r = FrameReader::new(0, 0);
     let mut src = ChunkReader::new(wire.clone(), vec![1; wire.len()]);
     for _ in 0..wire.len() - 1 {
@@ -218,7 +218,7 @@ fn fill_from_returns_zero_at_eof() {
     assert!(r.next_frame().is_none());
 
     // EOF in the middle of a frame: the partial frame is never returned.
-    let wire = raw_frame(STATUS_REQ, 1, &[1, 2, 3]);
+    let wire = raw_frame(CLEAR_REQ, 1, &[1, 2, 3]);
     let mut src = ChunkReader::new(wire[..wire.len() - 1].to_vec(), vec![]);
     assert_eq!(r.fill_from(&mut src).unwrap(), wire.len() - 1);
     assert!(r.next_frame().is_none());

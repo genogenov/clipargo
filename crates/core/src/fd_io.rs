@@ -254,9 +254,9 @@ fn write_all_two_stage_splice(out: &File, payload: &File, len: u64, nonblock_sta
 
             if temp_written == -1 {
                 let err = io::Error::last_os_error();
-                match err.kind() {
-                    ErrorKind::Interrupted => continue,
-                    ErrorKind::WouldBlock if let Some(stall) = nonblock_stall_timeout => {
+                match (err.kind(), nonblock_stall_timeout) {
+                    (ErrorKind::Interrupted, _) => continue,
+                    (ErrorKind::WouldBlock, Some(stall)) => {
                         wait_writable(out.as_fd(), stall)?;
                         continue;
                     }

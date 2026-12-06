@@ -84,7 +84,6 @@ pub(crate) fn usage(program_cmd: &OsString) -> String {
             "    {bold}-t, --type {cyan}<mime>{reset}           offer the data as this MIME type\n",
             "    {bold}-p, --primary{reset}               set the primary selection instead of the clipboard\n",
             "    {bold}-f, --foreground{reset}            keep serving in the foreground instead of forking\n",
-            "    {bold}--file{reset}                      treat the input as file paths and copy the files\n",
             "    {bold}--temp-dir {cyan}<dir>{reset}            where input over 128 KiB is kept (default: $TMPDIR or /tmp)\n",
             "    {bold}-h, --help{reset}                  show this help\n",
         ),

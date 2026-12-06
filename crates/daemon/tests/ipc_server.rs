@@ -30,7 +30,7 @@ use clipleaf_ipc::{
         codec::decode_body,
         handshake::{ErrorCode, ErrorReply, HelloReply},
         header::{MAX_FRAME_LEN, MAX_REQUEST_LEN, MessageType},
-        v1::models::Status,
+        v1::models::Clear,
     },
 };
 use clipleaf_test_common::{bins::Guarded, raw::RawCompositor};
@@ -101,7 +101,7 @@ fn a_client_completes_the_handshake_and_learns_the_version_and_the_daemon() {
 fn a_first_frame_other_than_hello_gets_bad_request_and_the_connection_is_closed() {
     let mut daemon = Daemon::start();
     // A valid request of a known type, and one of an unknown index: neither may come first.
-    for first in [frame(5, &Status {}), raw_frame(UNKNOWN_REQUEST, 5, &[])] {
+    for first in [frame(5, &Clear { include_pinned: false }), raw_frame(UNKNOWN_REQUEST, 5, &[])] {
         let mut conn = Conn::open(&mut daemon);
         conn.send(&first);
         conn.recv_error(0, ErrorCode::BadRequest);

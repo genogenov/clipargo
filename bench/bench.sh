@@ -12,14 +12,14 @@ Usage: bench/bench.sh [--compositor sway|host] [--runs N] [--idle-secs N] [--sho
    clipleaf-copy of the same data.
 2. With the private sway only: starts clipleafd and the popup in a fresh sway and
    measures a 100 MiB paste from the history, how long the popup takes to open,
-   the memory of both, and how often the idle history service wakes up.
+   the memory of both, and how often each wakes up while idle.
 For stable numbers pin it to fast cores, e.g. `taskset -c 0-15 bench/bench.sh`.
 
   --compositor sway   a private headless sway (default; needs sway 1.11+)
   --compositor host   the running compositor, part 1 only. This overwrites the clipboard, and a
                       clipboard manager, if any, records every benchmark copy in its history
   --runs N            runs per case up to 1 MiB (default 100); 100 MiB cases use N/5, at least 5
-  --idle-secs N       how long the idle history service is watched (default 30)
+  --idle-secs N       how long the idle history service and the hidden popup are watched (default 30)
   --shows N           how many times the popup is opened (default 20)
   --skip-gui          skip the popup (it needs the GTK 4 and gtk4-layer-shell development files to build)
 EOF
@@ -265,14 +265,18 @@ for i in $(seq 100); do "$C" "entry $i: $(text_bytes 90)" 2>> "$W/owner.err"; sl
 sleep 1
 
 # Idle: every wakeup of one of its threads is a context switch.
-switches() { cat /proc/"$daemon_pid"/task/*/status | awk '/ctxt_switches:/ { s += $2 } END { print s }'; }
-cpu_ticks() { awk '{ print $14 + $15 }' "/proc/$daemon_pid/stat"; }
+# idle <pid>: prints "<wakeups>, <CPU time> ms" over --idle-secs
+switches() { cat /proc/"$1"/task/*/status | awk '/ctxt_switches:/ { s += $2 } END { print s }'; }
+cpu_ticks() { awk '{ print $14 + $15 }' "/proc/$1/stat"; }
+idle() {
+  local s0 t0
+  s0=$(switches "$1")
+  t0=$(cpu_ticks "$1")
+  sleep "$idle_secs"
+  echo "$(($(switches "$1") - s0)), $((($(cpu_ticks "$1") - t0) * 1000 / $(getconf CLK_TCK))) ms"
+}
 echo "  idle for $idle_secs s" >&2
-s0=$(switches)
-t0=$(cpu_ticks)
-sleep "$idle_secs"
-idle_wakeups=$(($(switches) - s0))
-idle_cpu_ms=$((($(cpu_ticks) - t0) * 1000 / $(getconf CLK_TCK)))
+daemon_idle=$(idle "$daemon_pid")
 daemon_rss_100=$(rss_kb "$daemon_pid")
 daemon_anon_100=$(anon_kb "$daemon_pid")
 
@@ -309,7 +313,9 @@ if ! $skip_gui; then
     "$GC" hide
     sleep 0.3
   done
-  sleep 0.2
+  sleep 1 # past the hide transitions
+  echo "  popup hidden, idle for $idle_secs s" >&2
+  gui_idle=$(idle "$gui_pid")
   gui_rss=$(rss_kb "$gui_pid")
   gui_anon=$(anon_kb "$gui_pid")
   # Per show: from the command to the first frame the popup hands to the compositor, that is a buffer attached to
@@ -341,7 +347,8 @@ $skip_gui ||
 echo "| Memory of the history service with 100 entries: private (resident) | $(kib_mib "$daemon_anon_100") MiB ($(kib_mib "$daemon_rss_100") MiB) |"
 echo "| Memory of the history service after serving 100 MiB: private (resident) | $(kib_mib "$daemon_anon_big") MiB ($(kib_mib "$daemon_rss_big") MiB) |"
 $skip_gui || echo "| Memory of the popup while hidden: private (resident) | $(kib_mib "$gui_anon") MiB ($(kib_mib "$gui_rss") MiB) |"
-echo "| The idle history service over $idle_secs s: wakeups, CPU time | $idle_wakeups, $idle_cpu_ms ms |"
+echo "| The idle history service over $idle_secs s: wakeups, CPU time | $daemon_idle |"
+$skip_gui || echo "| The hidden popup over $idle_secs s: wakeups, CPU time | $gui_idle |"
 echo
 echo "Median of $big_runs runs for the pastes, in a fresh headless $(sway --version | head -1) with its default renderer, $cpu, Linux $(uname -r)."
 $skip_gui || echo "The popup opens centered (a headless sway has no pointer); WAYLAND_DEBUG is on to timestamp its frames."

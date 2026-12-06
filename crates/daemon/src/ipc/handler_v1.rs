@@ -15,8 +15,8 @@ use clipleaf_core::{
 use clipleaf_ipc::protocol::{
     handshake::{ErrorCode, ErrorReply, Hello, HelloReply},
     v1::models::{
-        Added, Clear, Delete, EntrySummary, Event, EventSelection, FileOp, Kind, List, ListReply, Paste, Pin, Removed, Restore, Selection,
-        SelectionChanged, Subscribe, SubscribeReply, Thumb, TypeSummary, Updated,
+        Added, Clear, Delete, EntrySummary, Event, EventSelection, FileOp, Kind, List, ListReply, Paste, Pin, Removed, Restore, SelectionChanged,
+        Subscribe, SubscribeReply, Thumb, TypeSummary, Updated,
     },
 };
 
@@ -117,13 +117,6 @@ impl RequestMessageHandler for HandlerV1 {
     }
 
     fn restore(&mut self, req: Restore, reply: ReplyWaitHandle<Restore>) -> io::Result<()> {
-        if req.selection != Selection::Clipboard {
-            return reply.set_reply(Err(ErrorReply {
-                code: ErrorCode::BadRequest,
-                message: "primary selection not supported".into(),
-            }));
-        }
-
         // The Wayland thread replies after the restore and the index Touch
         // On a send error the dropped handle replies with Error "internal".
         let kind = req.kind.map(content_kind);
@@ -240,7 +233,7 @@ pub fn build_summary(item: &Item, include_thumb: bool) -> EntrySummary {
         let preview = match content_kind {
             Some(ContentKind::Text | ContentKind::File | ContentKind::Html | ContentKind::Markdown | ContentKind::Password) => match &t.data {
                 Data::Inline(buff) => buff.to_vec(),
-                Data::File(payload_file) => payload_file.head().map_or_default(|head| head.to_vec()),
+                Data::File(payload_file) => payload_file.head().map_or_else(Vec::new, |head| head.to_vec()),
             },
             _ => Vec::default(),
         };

@@ -15,7 +15,7 @@ use clipleaf_ipc::{
     client::{Client, error::ClientError},
     protocol::{
         Request,
-        v1::models::{Clear, Delete, Event, Kind, List, Paste, Pin, Restore, Selection, Subscribe},
+        v1::models::{Clear, Delete, Event, Kind, List, Paste, Pin, Restore, Subscribe},
     },
 };
 
@@ -323,11 +323,7 @@ impl DaemonClient {
     fn restore(client: Option<&mut Client>, id: u64, kind: Option<Kind>, sender: &Pub<ClientEvent>) -> Result<(), ClientError> {
         let is_successful = match client {
             Some(c) => {
-                let req = Restore {
-                    id,
-                    selection: Selection::Clipboard,
-                    kind,
-                };
+                let req = Restore { id, kind };
                 match c.call(&req) {
                     Ok(_) => true,
                     Err(ClientError::ResponseError(e)) => {

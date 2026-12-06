@@ -34,37 +34,37 @@ Without `--type`, `paste` picks the best text type (`text/plain;charset=utf-8` f
 
 ```sh
 # copy an argument
-./target/release/clipleaf-copy "hello world"
+clipleaf-copy "hello world"
 
 # or copy piped input
-cat file.txt | ./target/release/clipleaf-copy
+cat file.txt | clipleaf-copy
 
 # copy an image under its MIME type
-./target/release/clipleaf-copy -t image/png < screenshot.png
+clipleaf-copy -t image/png < screenshot.png
 
 # copy to the primary selection (middle-click paste)
-./target/release/clipleaf-copy -p "hello"
+clipleaf-copy -p "hello"
 
 # stay in the foreground and serve until something else is copied (Ctrl+C clears the clipboard)
-./target/release/clipleaf-copy -f "hello"
+clipleaf-copy -f "hello"
 
 # keep large input on disk instead of /tmp (often RAM-backed)
-./target/release/clipleaf-copy --temp-dir ~/.cache < big.iso
+clipleaf-copy --temp-dir ~/.cache < big.iso
 
 # copy text that would otherwise be read as a flag
-./target/release/clipleaf-copy -- "--primary"
+clipleaf-copy -- "--primary"
 
 # paste to stdout
-./target/release/clipleaf-paste
+clipleaf-paste
 
 # list the offered types, then paste one of them
-./target/release/clipleaf-paste -l
-./target/release/clipleaf-paste -t image/png > shot.png
+clipleaf-paste -l
+clipleaf-paste -t image/png > shot.png
 
 # paste the primary selection without a trailing newline
-./target/release/clipleaf-paste -p -n
+clipleaf-paste -p -n
 ```
 
 On Wayland the owner of the clipboard has to serve the data itself, which is why `copy` leaves a background process running until something else is copied.
 
-For debug output, build without `--release`, run the binaries from `./target/debug/` instead, and pass `-f` to `copy` so the serving process keeps its stderr.
+For debug output, set `CLIPLEAF_LOG=debug`, for example `CLIPLEAF_LOG=debug clipleaf-copy -f hello`. With `-f`, the serving process keeps its stderr.

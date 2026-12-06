@@ -63,7 +63,7 @@ fn default_base() -> Option<PathBuf> {
     let base = env::var_os(DEFAULT_DIR)?;
     log_debug!("Default base: {:?}", base);
     let p = Path::new(&base);
-    if p.is_empty() || !p.is_absolute() {
+    if p.as_os_str().is_empty() || !p.is_absolute() {
         return None;
     }
 
@@ -76,7 +76,7 @@ fn fallback_base() -> Option<PathBuf> {
     let base = env::var_os(HOME_DIR)?;
     log_debug!("Fallback base: {:?}", base);
     let p = Path::new(&base);
-    if p.is_empty() || !p.is_absolute() {
+    if p.as_os_str().is_empty() || !p.is_absolute() {
         return None;
     }
 

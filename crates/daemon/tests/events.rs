@@ -19,9 +19,7 @@ use clipleaf_ipc::{
     client::{Client, error::ClientError},
     protocol::{
         handshake::ErrorCode,
-        v1::models::{
-            EntrySummary, Event, EventSelection, List, ListReply, Restore, Selection, SelectionChanged, Subscribe, SubscribeReply, ThumbState,
-        },
+        v1::models::{EntrySummary, Event, EventSelection, List, ListReply, Restore, SelectionChanged, Subscribe, SubscribeReply, ThumbState},
     },
 };
 use common::{ipc::*, *};
@@ -490,12 +488,7 @@ fn a_restore_while_a_copy_is_still_being_read_keeps_the_restored_entry_as_the_se
     let slow = daemon.new_offer();
     daemon.send(&[offer(slow, &[UTF8]), selection(slow)]);
     let receive = daemon.receives_until(slow).pop().unwrap();
-    c.call(&Restore {
-        id: picked,
-        selection: Selection::Clipboard,
-        kind: None,
-    })
-    .expect("Restore");
+    c.call(&Restore { id: picked, kind: None }).expect("Restore");
     daemon.wait_restore();
 
     answer(receive, b"late");
@@ -506,11 +499,7 @@ fn a_restore_while_a_copy_is_still_being_read_keeps_the_restored_entry_as_the_se
     let late = added_id(&events);
     assert!(late != picked && late != other);
     // A request through the daemon's main loop after the fetch ended, then the selection state.
-    match c.call(&Restore {
-        id: 999_999,
-        selection: Selection::Clipboard,
-        kind: None,
-    }) {
+    match c.call(&Restore { id: 999_999, kind: None }) {
         Err(ClientError::ResponseError(e)) => assert_eq!(e.code, ErrorCode::NotFound),
         other => panic!("expected not_found, got {other:?}"),
     }

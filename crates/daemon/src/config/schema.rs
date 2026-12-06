@@ -62,7 +62,7 @@ pub struct Paste {
     pub extra_terminals: Vec<String>,
     /// What to type when the compositor doesn't say which app has the focus.
     pub unknown_app: UnknownAppPasteKeys,
-    /// The evdev code of the key in the V position (Dvorak, bépo, Colemak...).
+    /// The evdev code of the key in the V position (Dvorak, bépo, Colemak-DH...).
     pub v_keycode: Bounded<1, 0x2ff>,
     pub num_lock_mask: NumLockMask,
 }

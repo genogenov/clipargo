@@ -5,9 +5,9 @@
 //! - v1 fields are required unless marked `#[serde(default)]` or `Option`; fields added later
 //!   are always `Option` or `#[serde(default)]`.
 //! - Enum-like fields are snake_case strings. Fields with a safe meaning for an unknown value have
-//!   a `#[serde(other)]` fallback; `Selection` has none (an unknown value is a
-//!   decode error → `bad_request`, never a different action). Events use `EventSelection`, which
-//!   has one (a client skips a `SelectionChanged` for a selection it doesn't know).
+//!   a `#[serde(other)]` fallback; `Shortcut` has none (an unknown value is a decode error →
+//!   `bad_request`, never a different action). `EventSelection` has one (a client skips a
+//!   `SelectionChanged` for a selection it doesn't know).
 //! - Integers are fixed width (u64 ids/sizes/offsets/times, u32 counts), never usize.
 //! - Byte fields use `serde_bytes` (msgpack bin, not an int array). An `Option` byte field also
 //!   needs `default`: with `with = "serde_bytes"` a missing field is otherwise an error.
@@ -52,16 +52,8 @@ pub enum ThumbState {
     Unavailable,
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Selection {
-    Clipboard,
-    Primary,
-    Both,
-}
-
-/// The selection a `SelectionChanged` event is about. Unlike `Selection` (a request's target),
-/// an unknown value from a newer daemon decodes as `Other`, which a client ignores.
+/// The selection a `SelectionChanged` event is about. An unknown value from a newer daemon
+/// decodes as `Other`, which a client ignores.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum EventSelection {
@@ -100,8 +92,8 @@ pub struct EntrySummary {
     pub seq: u64,
     pub time_ms: u64,
     pub pinned: bool,
-    /// The entry's content types in the daemon's priority order: file lists, then the image, then
-    /// the text. Clients show `types[0]` by default and are free to pick another. Non-content
+    /// The entry's content types in the daemon's priority order: file lists, the image, the plain
+    /// text, then rich text (HTML or Markdown). Clients show `types[0]` by default and are free to pick another. Non-content
     /// types (e.g. the KDE cut marker) are stored and restored with the entry but not listed;
     /// what they say is carried by the entry (`file_op`).
     #[serde(deserialize_with = "bounded_vec::bounded_vec::<_,_,256>")]
@@ -124,7 +116,7 @@ pub struct TypeSummary {
     pub thumb: Option<Thumb>,
     /// Number of files, file kinds only.
     pub file_count: Option<u32>,
-    /// The stored content: all of it for small payloads, or the first 5 KiB of a large payload.
+    /// The stored content: all of it for small payloads, or its first `storage.inline_max_bytes` (5 KiB by default, at most 8 KiB).
     /// Bytes as stored (UTF-8 for text kinds) and may end mid-character; clients cut for display.
     /// File kinds: the list as the source wrote it (e.g. a leading `copy`/`cut` line for
     /// `x-special/gnome-copied-files`, CRLF-separated URIs for `text/uri-list`).
@@ -156,19 +148,6 @@ pub struct Thumb {
 // ---- Requests and replies ----
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct Status {}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct StatusReply {
-    pub entries: u64,
-    pub pinned: u64,
-    pub history_limit: u64,
-    /// History entry the clipboard holds now; None when cleared or not recorded.
-    pub clipboard_id: Option<u64>,
-    pub primary_id: Option<u64>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct List {
     /// Case-insensitive substring search (4f); None lists everything.
     pub query: Option<String>,
@@ -193,7 +172,6 @@ pub struct ListReply {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Restore {
     pub id: u64,
-    pub selection: Selection,
     /// Restore only the stored types of this kind; None restores all of them.
     #[serde(default)]
     pub kind: Option<Kind>,
@@ -309,8 +287,6 @@ pub enum Event {
 // ---- Message types ----
 
 message! {
-    Status => MessageType::Request(RequestType::Status);
-    StatusReply => MessageType::Reply(RequestType::Status);
     List => MessageType::Request(RequestType::List);
     ListReply => MessageType::Reply(RequestType::List);
     Restore => MessageType::Request(RequestType::Restore);
@@ -333,7 +309,6 @@ message! {
 }
 
 request! {
-    Status => StatusReply;
     List => ListReply;
     Restore => RestoreReply;
     Pin => PinReply;

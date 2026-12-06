@@ -1,10 +1,10 @@
 # clipleaf IPC protocol, version 1
 
-How clients talk to the history service `clipleafd`, the background program that records copies and keeps the history.
+How clients talk to `clipleafd`, the history service (called the daemon below): the background program that records copies and keeps the history.
 The reference implementation is the `clipleaf-ipc` crate: frame layout in
-[`src/protocol/header.rs`](src/protocol/header.rs), message bodies in
-[`src/protocol/v1/models.rs`](src/protocol/v1/models.rs) and
-[`src/protocol/handshake.rs`](src/protocol/handshake.rs).
+[`src/protocol/header.rs`](../crates/ipc/src/protocol/header.rs), message bodies in
+[`src/protocol/v1/models.rs`](../crates/ipc/src/protocol/v1/models.rs) and
+[`src/protocol/handshake.rs`](../crates/ipc/src/protocol/handshake.rs).
 
 Status: **draft**. Version 1 is not frozen until the first release that ships `clipleafd`.
 
@@ -44,7 +44,7 @@ absent (`nil` is NOT accepted for a defaulted field); anything else is required.
 
 A reader checks `len` against its cap **before** allocating. A frame over the cap is not
 skipped: the peer is broken or hostile, so the reader closes the connection. The largest legitimate frame is a
-`List` reply of 100 entries with thumbnails, about 17 MiB in the worst case.
+`List` reply of 100 entries with thumbnails: about 17 MiB with the default settings, about 24 MiB at most.
 
 ### Reserved fields
 
@@ -60,14 +60,13 @@ The pair `(category, index)` identifies the message. A reply has the same `index
 | Request    | index | Request frame | Reply frame | Notes |
 |------------|------:|---------------|-------------|-------|
 | `Hello`    | 1 | `01 01` | `02 01` | Must be the first frame. |
-| `Status`   | 2 | `01 02` | `02 02` | |
-| `List`     | 3 | `01 03` | `02 03` | |
-| `Restore`  | 4 | `01 04` | `02 04` | |
-| `Pin`      | 5 | `01 05` | `02 05` | |
-| `Delete`   | 6 | `01 06` | `02 06` | |
-| `Clear`    | 7 | `01 07` | `02 07` | |
-| `Subscribe`| 8 | `01 08` | `02 08` | |
-| `Paste`    | 9 | `01 09` | `02 09` | Feature `paste`. |
+| `List`     | 2 | `01 02` | `02 02` | |
+| `Restore`  | 3 | `01 03` | `02 03` | |
+| `Pin`      | 4 | `01 04` | `02 04` | |
+| `Delete`   | 5 | `01 05` | `02 05` | |
+| `Clear`    | 6 | `01 06` | `02 06` | |
+| `Subscribe`| 7 | `01 07` | `02 07` | |
+| `Paste`    | 8 | `01 08` | `02 08` | Feature `paste`. |
 
 | Event              | index | Frame |
 |--------------------|------:|-------|
@@ -116,16 +115,24 @@ Rules, which keep old and new peers compatible:
 
 | Field | Values | Unknown value → |
 |-------|--------|-----------------|
-| `kind` | `text`, `html`, `markdown`, `image`, `file`, `password`, `other` | `other` |
+| `kind` | `text`, `html`, `markdown`, `image`, `file`, `other` | `other` |
 | `file_op` | `copy`, `cut` | `copy` |
 | `thumb.state` | `ready`, `pending`, `unavailable` | `unavailable` |
 | `code` (errors) | see §8 | `generic` |
-| `selection` (requests) | `clipboard`, `primary`, `both` | **no fallback**: `bad_request` |
 | `selection` (`SelectionChanged`) | `clipboard`, `primary` | `other`: the client ignores the event |
+| `shortcut` (`Paste`) | `ctrl_v`, `ctrl_shift_v` | **no fallback**: `bad_request` |
+| `shortcut` (`PasteReply`) | `ctrl_v`, `ctrl_shift_v` | `other` |
 
-In requests, `selection` chooses an action. Guessing on an unknown value would do something
+In `Paste`, `shortcut` chooses an action. Guessing on an unknown value would do something
 the client didn't ask for, so the request is rejected instead. `kind` in `Restore` keeps its
 `other` fallback: an unknown kind restores the entry's `other` types, or fails with `not_found`.
+
+`password` is reserved as a `kind`. The daemon never lists it: the marker a password manager
+puts on a secret copy (recorded only with the daemon's `record_passwords` setting) is stored
+and restored with the entry, but isn't listed as a type. Clients don't send it in `Restore`.
+
+Decoders also reject a `types` list of more than 256, an `entries` list of more than 1000, a
+`features` list of more than 64, and bodies nested deeper than 32 levels.
 
 ## 5. Session
 
@@ -134,6 +141,8 @@ the client didn't ask for, so the request is rejected instead. `kind` in `Restor
 The first frame a client sends must be `Hello`. The daemon answers anything else with
 `Error` `bad_request` (`req_id` 0) and closes the connection. A second `Hello` later on the
 same connection gets `Error` `bad_request` with that frame's `req_id`; the connection stays open.
+A `Hello` whose body doesn't decode gets `Error` `bad_request` with `req_id` 0, and the
+connection is closed.
 
 ```
 Hello      { versions: [u32], features: [string] = [] }
@@ -156,7 +165,11 @@ HelloReply { version: u32, features: [string] = [], daemon: string? }
   1, wraps around and skips 0.
 - The daemon copies the request's `req_id` into its `Reply` or `Error`.
 - A client may send several requests before reading replies. Replies may arrive **in a
-  different order** from the requests (a slow search must not hold up a `Status`).
+  different order** from the requests (a `List` is answered at once, while a `Restore` waits
+  for the daemon's Wayland thread).
+- The daemon works on at most 16 requests per connection at a time and stops reading while
+  8 MiB of its output is unsent. A client that sends many requests must keep reading replies,
+  or its own writes block.
 - **Read your writes:** the reply to a request that changes the history (`Restore`, `Pin`,
   `Delete`, `Clear`) is sent only after the change is visible to `List`. A client that gets
   the reply and then sends `List` sees the change.
@@ -178,15 +191,6 @@ Error { code: string, message: string = "" }
 
 Notation as in §2: `T?` optional, `= x` default when absent.
 
-### `Status`
-```
-Status      {}
-StatusReply { entries: u64, pinned: u64, history_limit: u64,
-              clipboard_id: u64?, primary_id: u64? }
-```
-`clipboard_id` / `primary_id`: the history entry that selection holds now; `nil` when it is
-empty or its content wasn't recorded.
-
 ### `List`
 ```
 List      { query: string?, before_seq: u64?, limit: u32?, thumbs: bool = false }
@@ -196,7 +200,8 @@ ListReply { entries: [EntrySummary], total: u64, remaining: u64 }
 - `before_seq`: the page cursor. The daemon lists only entries whose `seq` is smaller; `nil`
   starts at the newest entry. A client pages by sending the `seq` of the last entry it got,
   until `remaining` is 0.
-- `limit` is at most 100. The daemon lowers larger values to 100; `nil` means 100.
+- `limit` is at most 100. The daemon lowers larger values to 100; `nil` means 100. `limit` 0
+  returns no entries, only `total` and `remaining`.
 - `total` counts every entry that matches, on every page. `remaining` counts the ones after
   this page (0 on the last page).
 - Pages are not one snapshot: between two pages, entries can be added, moved to the top or
@@ -215,10 +220,10 @@ ListReply { entries: [EntrySummary], total: u64, remaining: u64 }
 
 ### `Restore`
 ```
-Restore      { id: u64, selection: "clipboard"|"primary"|"both", kind: kind? }
+Restore      { id: u64, kind: kind? }
 RestoreReply {}
 ```
-Makes the daemon offer entry `id` as the selection again. Without `kind` it offers every
+Makes the daemon offer entry `id` as the clipboard again. Without `kind` it offers every
 stored type; with it, only the types of that kind (as listed in the entry's `types`): a
 standard plain-text type (`text/plain;charset=utf-8`, `UTF8_STRING`, ...) also under the other
 standard names, other text types under their own, `file` with the file manager's cut marker. An entry with no type of that kind fails with `not_found` and the selection is left as it was. The
@@ -240,8 +245,9 @@ not look up an entry: to paste an entry, `Restore` it first, then send `Paste`.
   the app stays in the user's layout and lock state afterwards. A client that can't know them
   leaves them out (layout 0, no locks).
 - `shortcut`: the keys to send. With `nil`, the daemon picks them from the focused app:
-  `ctrl_shift_v` for terminals, `ctrl_v` for everything else, or when the compositor doesn't
-  say which app has focus.
+  `ctrl_shift_v` for terminals and `ctrl_v` for other apps. When the compositor doesn't say
+  which app has focus (or not within 100 ms), the daemon's `paste.unknown_app` setting decides:
+  Ctrl+V by default, and `none` fails the request with `unavailable`.
 - The reply means the keys were sent, not that the app pasted; nobody can know that.
   `app_id` is the focused app the daemon saw (`nil` when the compositor doesn't tell), and
   `shortcut` the keys it sent.
@@ -269,7 +275,8 @@ DeleteReply {}
 ```
 - Pinned entries can be deleted. `Removed` carries the change; `not_found` for an unknown id.
 - When the daemon offers the deleted entry as the selection, it offers the newest entry left
-  instead, or empties the selection when none is left. A selection an app owns stays as it is,
+  instead (with the daemon's `history.restore_on_clear` setting, the default), or empties the
+  selection when none is left or the setting is off. A selection an app owns stays as it is,
   and its `SelectionChanged` id becomes `nil`.
 
 ### `Clear`
@@ -288,7 +295,8 @@ SubscribeReply { entries: u64, clipboard_id: u64?, primary_id: u64? }
 ```
 Starts the event stream on this connection (§7). `thumbs` works as it does in `List`. The
 reply is the state the stream starts from: the number of history entries, and the entry each
-selection holds (as in `Status`); events describe changes after it. A second `Subscribe` on
+selection holds now (`nil` when it is empty or its content wasn't recorded); events describe
+changes after it. A second `Subscribe` on
 the same connection updates `thumbs`, returns the current state again and drops the changes
 not sent yet: the events after its reply describe changes after that state.
 
@@ -298,17 +306,18 @@ EntrySummary {
   id: u64,                   // never changes
   seq: u64,                  // order key: newest first by seq; grows when the entry moves to the top
   time_ms: u64, pinned: bool,
-  types: [TypeSummary],      // the daemon's order: file lists, then the image, then the text
+  types: [TypeSummary],      // file lists, the image, the plain text, then rich text (html or markdown)
   score: f32?,               // search results only
   file_op: "copy"|"cut"?     // when types holds a file list
 }
 
 TypeSummary {
   mime: string, size: u64,   // size of the stored bytes
-  kind: "text"|"html"|"markdown"|"image"|"file"|"password"|"other",
+  kind: "text"|"html"|"markdown"|"image"|"file"|"other",
   thumb: Thumb?,             // image kinds only
   file_count: u32?,          // file kinds only
-  preview: bin               // the stored bytes: all of a small payload, or the first 5 KiB;
+  preview: bin               // the stored bytes: all of a small payload, or its first
+                             // storage.inline_max_bytes (5 KiB by default, at most 8 KiB);
                              // may end mid-character. Empty for image and other kinds.
 }
 
@@ -322,7 +331,8 @@ Thumb {
   data: bin?                 // only when requested (List.thumbs / Subscribe.thumbs)
 }
 ```
-`time_ms` is milliseconds since the Unix epoch, taken when the daemon recorded the copy.
+`time_ms` is milliseconds since the Unix epoch: when the daemon started recording the copy,
+updated whenever the entry moves to the top (a repeated copy or a `Restore`).
 
 ## 7. Events
 
@@ -388,6 +398,6 @@ and continues from that snapshot.
 | `not_found` | No entry with that id, or (`Restore` with `kind`) no type of that kind. |
 | `unsupported_version` | No common protocol version (`req_id` 0; connection closed). |
 | `internal` | The daemon failed (I/O, storage). The request may be retried. |
-| `cancelled` | A newer request replaced this one (for example a newer search). |
+| `cancelled` | Reserved: a newer request replaced this one. The daemon doesn't send it yet. |
 | `unavailable` | The daemon can't do this now; `message` says why. A later request may succeed. |
 | `generic` | Fallback for a code this client doesn't know. |

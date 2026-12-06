@@ -401,7 +401,8 @@ impl Daemon {
         }
     }
 
-    /// IPC stops first, so no change races the last WAL writes. The WAL is synced and compacted last.
+    /// IPC stops first, so no change races the last WAL writes. The WAL is synced last, and compacted
+    /// if a delete or clear is pending.
     /// `stopping` tells systemd the service is going away.
     /// Returns the runtime lock: the caller drops it last, so a free lock means everything is released.
     fn shutdown(self, stopping: bool) -> Option<File> {

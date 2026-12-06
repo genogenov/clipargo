@@ -1,16 +1,16 @@
 # Benchmarks
 
-| Paste | Open the popup | Idle CPU | History service memory |
+| Command-line paste | Open the popup | Idle CPU | History service memory |
 | :---: | :---: | :---: | :---: |
 | **< 1 ms** | **~7 ms** | **0 wakeups** | **0.7 MiB** |
 
-Everything below is measured with [`bench/bench.sh`](bench/bench.sh) in a private headless sway, so anyone can repeat it (see [Reproduce](#reproduce)). Times are medians measured with [hyperfine](https://github.com/sharkdp/hyperfine).
+Everything below is measured with [`bench/bench.sh`](bench/bench.sh) in a private headless sway, so anyone can repeat it (see [Reproduce](#reproduce)). Command times are medians measured with [hyperfine](https://github.com/sharkdp/hyperfine); the popup's open time is taken from its Wayland messages (see below).
 
 ## Copy and paste
 
 `clipleaf-copy` and `clipleaf-paste` are clipleaf's command-line copy and paste tools; the history service and the popup aren't running in this part.
 
-Payloads up to 1 MiB are random base64 text; the 100 MiB payload is random bytes. Copies of up to 128 KiB are kept in memory, and larger ones are written to a temporary file, so the 1 MiB and 100 MiB rows take the file path. Each paste reads from a `clipleaf-copy` of the same data.
+The 40 B payload is a fixed sentence, the 100 B to 1 MiB payloads are random base64 text, and the 100 MiB payload is random bytes. Copies of up to 128 KiB are kept in memory, and larger ones are written to a temporary file, so the 1 MiB and 100 MiB rows take the file path. Each paste reads from a `clipleaf-copy` of the same data.
 
 | | Time | Memory |
 | --- | ---: | ---: |
@@ -40,8 +40,9 @@ The history service `clipleafd` holds 100 text entries. The history paste is ser
 | Memory of the history service after serving 100 MiB: private (resident) | 0.7 MiB (4.4 MiB) |
 | Memory of the popup while hidden: private (resident) | 45.3 MiB (346.3 MiB) |
 | The idle history service over 30 s: wakeups, CPU time | 0, 0 ms |
+| The hidden popup over 30 s: wakeups, CPU time | 0, 0 ms |
 
-- **Wakeups** count every context switch of every clipleafd thread. When nothing is copied, it sleeps in the kernel until something happens: no timers, no polling.
+- **Wakeups** count every context switch of every thread of the process. When nothing happens, both sleep in the kernel: no timers, no polling.
 - **Private memory** is resident memory that isn't a mapped file. Resident memory also counts shared libraries, which every program using them shares; for the popup that is mostly GTK and the graphics driver.
 - **The popup's first frame** is timed from the Wayland messages it sends, so it is when the frame is handed to the compositor. The popup opens centered here, because a headless sway has no pointer.
 
@@ -54,7 +55,8 @@ The history service `clipleafd` holds 100 text entries. The history paste is ser
 ## Reproduce
 
 ```sh
-bench/bench.sh                  # on hybrid CPUs, pin it to the fast cores: taskset -c 0-15 bench/bench.sh
+bench/bench.sh                  # on hybrid CPUs, pin it to the performance cores (lscpu --extended lists them),
+                                # e.g. taskset -c 0-15 bench/bench.sh on the machine above
 ```
 
 It needs sway 1.11+, hyperfine, GNU time, procps and a Rust toolchain, and lists anything missing with the package to install. The popup also needs the GTK 4 and gtk4-layer-shell development files; `--skip-gui` skips it. `bench/bench.sh --help` lists the options.

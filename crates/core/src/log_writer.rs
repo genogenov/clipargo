@@ -97,7 +97,12 @@ pub fn install_panic_logger() {
     panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current();
         let name = thread.name().unwrap_or("<unnamed>");
-        let message = info.payload_as_str().unwrap_or("Box<dyn Any>");
+        let payload = info.payload();
+        let message = payload
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("Box<dyn Any>");
         match info.location() {
             Some(at) => LOGGER.error(format_args!("thread '{name}' panicked at {}:{}: {message}", at.file(), at.line())),
             None => LOGGER.error(format_args!("thread '{name}' panicked: {message}")),

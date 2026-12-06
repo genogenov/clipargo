@@ -30,6 +30,17 @@ jobs:
       - run: cargo test --workspace --exclude clipleaf-default-gui
       - run: cargo build --release
 
+  # The oldest Rust each package declares in `rust-version` (crates/*/Cargo.toml) must build it,
+  # so a newer std API or language feature can't raise the floor unnoticed.
+  msrv:
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install 1.88 1.89 --profile minimal
+      - run: cargo +1.88 check --locked -p clipleaf-copy -p clipleaf-paste -p clipleaf-ipc --all-targets
+      - run: cargo +1.89 check --locked -p clipleafd --all-targets
+
   cross-check:
     timeout-minutes: 15
     runs-on: ubuntu-24.04
@@ -75,11 +86,16 @@ jobs:
         if: startsWith(matrix.image, 'archlinux')
         run: pacman -Syu --noconfirm --needed base-devel git gtk4 gtk4-layer-shell sway
       - uses: actions/checkout@v5
-      # gtk4 0.11 needs rustc >= 1.92; distro toolchains can be older (trixie ships 1.85), so use rustup
+      # gtk4-layer-shell 0.9 needs rustc >= 1.93; distro toolchains can be older (trixie ships 1.85), so use rustup
       - name: Rust toolchain
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -c clippy
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Oldest supported Rust (rust-version)
+        if: startsWith(matrix.image, 'debian')
+        run: |
+          rustup toolchain install 1.93 --profile minimal
+          cargo +1.93 check --locked -p clipleaf-default-gui --all-targets
       - run: cargo clippy -p clipleaf-default-gui --all-targets -- -D warnings
       - run: cargo clippy -p clipleaf-default-gui --release --all-targets -- -D warnings
       - run: cargo test -p clipleaf-default-gui

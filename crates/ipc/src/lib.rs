@@ -1,6 +1,6 @@
 //! Client and wire types for the clipleaf daemon IPC.
 //!
-//! Protocol specification: <https://github.com/genogenov/clipleaf/blob/main/crates/ipc/PROTOCOL.md>
+//! Protocol specification: <https://github.com/genogenov/clipleaf/blob/main/docs/PROTOCOL.md>
 
 #![forbid(unsafe_code)]
 

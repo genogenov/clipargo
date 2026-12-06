@@ -557,7 +557,7 @@ impl WriteAheadLog {
             .try_for_each(|item| {
                 encode_delete(item.entry.id, self.wal_file.begin_record(), salt).map_err(io::Error::other)?;
                 let removed = self.live_records.remove(&item.entry.id);
-                self.live_size -= removed.map_or_default(|i| i.size_on_disk) as u64;
+                self.live_size -= removed.map_or(0, |i| i.size_on_disk) as u64;
                 Ok(())
             })
             .and_then(|()| self.write_to_log());

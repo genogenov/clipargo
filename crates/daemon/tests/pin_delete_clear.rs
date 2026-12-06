@@ -13,7 +13,7 @@ use clipleaf_ipc::{
     protocol::{
         handshake::ErrorCode,
         v1::models::{
-            Clear, ClearReply, Delete, DeleteReply, EntrySummary, Event, EventSelection, List, ListReply, Pin, PinReply, Removed, Restore, Selection,
+            Clear, ClearReply, Delete, DeleteReply, EntrySummary, Event, EventSelection, List, ListReply, Pin, PinReply, Removed, Restore,
             SelectionChanged, Subscribe,
         },
     },
@@ -68,13 +68,7 @@ fn clear(client: &mut Client, include_pinned: bool) -> ClearReply {
 }
 
 fn restore(client: &mut Client, id: u64) {
-    client
-        .call(&Restore {
-            id,
-            selection: Selection::Clipboard,
-            kind: None,
-        })
-        .expect("Restore");
+    client.call(&Restore { id, kind: None }).expect("Restore");
 }
 
 fn error_code<T: std::fmt::Debug>(res: Result<T, ClientError>) -> ErrorCode {

@@ -12,7 +12,7 @@ use crate::{offer::serve::ServeJob, storage::Entry};
 pub mod offers_fetch;
 pub mod serve;
 
-/// Upper bound on the types fetched per copy; the default pick yields at most 6 (text + image + 4 file lists).
+/// Upper bound on the types fetched per copy; the default pick yields at most 7 (plain + rich text, image, 4 file lists).
 pub const MAX_FETCHED_TYPES: usize = 10;
 
 pub const MAX_PENDING_SERVES: usize = 64;

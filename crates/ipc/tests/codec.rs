@@ -87,17 +87,6 @@ fn every_message_round_trips() {
             [3, 0],
         );
     }
-    round_trip(Status {}, req(R::Status));
-    round_trip(
-        StatusReply {
-            entries: u64::MAX,
-            pinned: 3,
-            history_limit: 1000,
-            clipboard_id: Some(42),
-            primary_id: None,
-        },
-        rep(R::Status),
-    );
     round_trip(
         List {
             query: Some("needle".into()),
@@ -158,10 +147,8 @@ fn every_message_round_trips() {
             }
         }
     }
-    for selection in [Selection::Clipboard, Selection::Primary, Selection::Both] {
-        for kind in [None, Some(Kind::Html)] {
-            round_trip(Restore { id: 1, selection, kind }, req(R::Restore));
-        }
+    for kind in [None, Some(Kind::Html)] {
+        round_trip(Restore { id: 1, kind }, req(R::Restore));
     }
     round_trip(RestoreReply {}, rep(R::Restore));
     round_trip(Pin { id: 3, pinned: true }, req(R::Pin));
@@ -193,14 +180,14 @@ fn every_message_round_trips() {
 #[test]
 fn many_messages_in_one_buffer_parse_in_order() {
     let mut buf = Vec::new();
-    encode_frame(1, &Status {}, &mut buf, MAX_FRAME_LEN).unwrap();
+    encode_frame(1, &Clear { include_pinned: true }, &mut buf, MAX_FRAME_LEN).unwrap();
     encode_frame(0, &Added { entry: sample_entry(7) }, &mut buf, MAX_FRAME_LEN).unwrap();
     encode_frame(2, &Delete { id: 9 }, &mut buf, MAX_FRAME_LEN).unwrap();
     let mut r = FrameReader::new(0, MAX_FRAME_LEN as usize);
     let f = read_all_frames(&mut r, &mut ChunkReader::new(buf, vec![]));
     assert_eq!(f.len(), 3);
-    assert_eq!((f[0].msg_type, f[0].req_id), (Status::TYPE, 1));
-    assert_eq!(decode_body::<Status>(&f[0].body).unwrap(), Status {});
+    assert_eq!((f[0].msg_type, f[0].req_id), (Clear::TYPE, 1));
+    assert_eq!(decode_body::<Clear>(&f[0].body).unwrap(), Clear { include_pinned: true });
     assert_eq!((f[1].msg_type, f[1].req_id), (Added::TYPE, 0));
     assert_eq!(decode_body::<Added>(&f[1].body).unwrap().entry, sample_entry(7));
     assert_eq!((f[2].msg_type, f[2].req_id), (Delete::TYPE, 2));
@@ -215,7 +202,7 @@ fn encode_frame_appends_after_existing_content() {
     encode_frame(3, &Delete { id: 5 }, &mut buf, MAX_FRAME_LEN).unwrap();
     assert_eq!(&buf[..6], b"prefix");
     let frame = &buf[6..];
-    assert_eq!(&frame[..HEADER_LEN], &[5, 0, 0, 0, 1, 6, 0, 0, 3, 0, 0, 0]);
+    assert_eq!(&frame[..HEADER_LEN], &[5, 0, 0, 0, 1, 5, 0, 0, 3, 0, 0, 0]);
     assert_eq!(&frame[HEADER_LEN..], &[0x81, 0xa2, b'i', b'd', 5]);
 }
 
@@ -243,13 +230,12 @@ fn encode_frame_over_cap_truncates_back_to_prior_content() {
 
 #[test]
 fn empty_structs_encode_as_empty_map() {
-    assert_eq!(body_of(&Status {}), [0x80]);
     assert_eq!(body_of(&RestoreReply {}), [0x80]);
     assert_eq!(body_of(&PinReply {}), [0x80]);
     assert_eq!(body_of(&DeleteReply {}), [0x80]);
     assert_eq!(body_of(&Cleared {}), [0x80]);
     // and decode from an empty map
-    decode_body::<Status>(&[0x80]).unwrap();
+    decode_body::<RestoreReply>(&[0x80]).unwrap();
     decode_body::<Cleared>(&[0x80]).unwrap();
 }
 
@@ -399,14 +385,12 @@ struct ErrorV0 {
 }
 
 #[derive(Serialize, Deserialize)]
-struct StatusReplyPartial {
+struct SubscribeReplyEntriesOnly {
     entries: u64,
-    pinned: u64,
 }
 
 #[derive(Serialize, Deserialize)]
-struct RestoreNoSelection {
-    id: u64,
+struct RestoreNoId {
     kind: String,
 }
 
@@ -420,8 +404,8 @@ test_message! {
     HelloV0 => MessageType::Request(RequestType::Hello);
     HelloReplyV0 => MessageType::Reply(RequestType::Hello);
     ErrorV0 => MessageType::Error;
-    StatusReplyPartial => MessageType::Reply(RequestType::Status);
-    RestoreNoSelection => MessageType::Request(RequestType::Restore);
+    RestoreNoId => MessageType::Request(RequestType::Restore);
+    SubscribeReplyEntriesOnly => MessageType::Reply(RequestType::Subscribe);
 }
 
 fn raw_entry(kind: &str, file_op: Option<&str>, thumb_state: &str) -> RawEntry {
@@ -533,29 +517,18 @@ fn missing_defaulted_and_optional_fields_decode() {
     .unwrap();
     assert_eq!(old.entry.types[0].thumb.as_ref().unwrap().data, None);
     // Option fields missing
-    assert_eq!(
-        decode_body::<StatusReply>(&body_of(&StatusReply {
-            entries: 1,
-            pinned: 2,
-            history_limit: 3,
-            clipboard_id: None,
-            primary_id: None
-        }))
-        .unwrap()
-        .clipboard_id,
-        None
-    );
+    let reply = decode_body::<SubscribeReply>(&body_of(&SubscribeReplyEntriesOnly { entries: 1 })).unwrap();
+    assert_eq!((reply.entries, reply.clipboard_id, reply.primary_id), (1, None, None));
 }
 
 #[test]
 fn missing_required_field_is_an_error() {
-    let partial = body_of(&StatusReplyPartial { entries: 1, pinned: 2 });
-    assert!(matches!(decode_body::<StatusReply>(&partial), Err(ProtocolError::Decode(_))));
+    assert!(matches!(decode_body::<ClearReply>(&[0x80]), Err(ProtocolError::Decode(_))));
     assert!(matches!(decode_body::<Delete>(&[0x80]), Err(ProtocolError::Decode(_))));
     assert!(matches!(decode_body::<Hello>(&[0x80]), Err(ProtocolError::Decode(_))));
     assert!(matches!(decode_body::<ErrorReply>(&[0x80]), Err(ProtocolError::Decode(_))));
-    let no_sel = body_of(&RestoreNoSelection { id: 1, kind: "text".into() });
-    assert!(matches!(decode_body::<Restore>(&no_sel), Err(ProtocolError::Decode(_))));
+    let no_id = body_of(&RestoreNoId { kind: "text".into() });
+    assert!(matches!(decode_body::<Restore>(&no_id), Err(ProtocolError::Decode(_))));
 }
 
 #[test]
@@ -594,8 +567,8 @@ fn unknown_enum_values_fall_back_where_safe() {
 }
 
 #[test]
-fn unknown_selection_is_an_error_and_unknown_kind_is_other() {
-    // Events fall back instead: a newer daemon's selection decodes as Other, which a client skips.
+fn unknown_event_selection_and_kind_are_other_and_a_restore_selection_is_ignored() {
+    // A newer daemon's selection decodes as Other, which a client skips.
     let sel = RawSelectionChanged {
         selection: "secondary".into(),
         id: Some(1),
@@ -621,8 +594,8 @@ fn unknown_selection_is_an_error_and_unknown_kind_is_other() {
     assert_eq!(restore("both", Some("file")).unwrap().kind, Some(Kind::File));
     // a kind this daemon doesn't know restores the entry's `other` types
     assert_eq!(restore("both", Some("video")).unwrap().kind, Some(Kind::Other));
-    assert!(matches!(restore("secondary", None), Err(ProtocolError::Decode(_))));
-    assert!(matches!(restore("", None), Err(ProtocolError::Decode(_))));
+    // Restore has no selection field: one sent by a client is ignored like any unknown field.
+    assert_eq!(restore("secondary", None).unwrap().id, 1);
 }
 
 // ---- Hostile bodies ----
@@ -675,17 +648,6 @@ fn hostile_bodies_never_panic() {
         }),
         3,
     );
-    hostile::<Status>(&body_of(&Status {}), 4);
-    hostile::<StatusReply>(
-        &body_of(&StatusReply {
-            entries: 1,
-            pinned: 2,
-            history_limit: 3,
-            clipboard_id: Some(4),
-            primary_id: Some(5),
-        }),
-        5,
-    );
     hostile::<List>(
         &body_of(&List {
             query: Some("q".into()),
@@ -706,7 +668,6 @@ fn hostile_bodies_never_panic() {
     hostile::<Restore>(
         &body_of(&Restore {
             id: 1,
-            selection: Selection::Both,
             kind: Some(Kind::File),
         }),
         10,

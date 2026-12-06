@@ -1,5 +1,5 @@
-# clipleaf history daemon (clipleafd). Install to /usr/lib/systemd/user/ (packages) or ~/.config/systemd/user/
-# (edit ExecStart to where clipleafd is), then: systemctl --user enable --now clipleafd
+# clipleaf history daemon (clipleafd). Install to /usr/lib/systemd/user/ (packages) or /usr/local/lib/systemd/user/
+# (built from source), then: systemctl --user enable --now clipleafd
 [Unit]
 Description=clipleaf clipboard history daemon
 Documentation=https://github.com/genogenov/clipleaf
@@ -13,7 +13,8 @@ StartLimitBurst=5
 
 [Service]
 Type=notify
-ExecStart=/usr/bin/clipleafd
+# a bare name: systemd looks in /usr/local/bin, then /usr/bin, so one unit serves both installs
+ExecStart=clipleafd
 # reloads the config: the daemon checks it first and keeps running on a bad one
 ExecReload=kill -HUP $MAINPID
 Restart=on-failure

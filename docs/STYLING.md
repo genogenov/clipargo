@@ -1,12 +1,12 @@
 # Styling the popup
 
-The popup, `clipleaf-default-gui`, is plain GTK 4, styled with GTK CSS. Put your rules in `$XDG_CONFIG_HOME/clipleaf-default-gui/style.css`, or `~/.config/clipleaf-default-gui/style.css` when `XDG_CONFIG_HOME` is not set. Restart the GUI to apply them. Parse errors are logged with the line and column.
+The popup, `clipleaf-default-gui`, is plain GTK 4, styled with GTK CSS. Put your rules in `style.css` next to the popup's `config.toml`: the first of `$XDG_CONFIG_HOME/clipleaf-default-gui/style.css`, `~/.config/clipleaf-default-gui/style.css` and `/etc/xdg/clipleaf-default-gui/style.css` (or the other `$XDG_CONFIG_DIRS`) that exists. Restart the popup (`clipleaf-default-gui-ctl quit`) to apply them. Parse errors are logged with the line and column.
 
 ## How it layers
 
-- Your file is loaded on top of the built-in style ([assets/default.css](assets/default.css)). Your rules always win over the built-in ones, whatever their specificity.
+- Your file is loaded on top of the built-in style ([assets/default.css](../crates/gui/assets/default.css)). Your rules always win over the built-in ones, whatever their specificity.
 - When you change a property, restyle its states too. Your `.clipleaf-item-button { color: gray; }` also wins over the built-in hover colors of the pin and delete buttons, so add `:hover` rules of your own.
-- Properties neither file sets come from your GTK theme and `~/.config/gtk-4.0/gtk.css`. For a clean slate, start with `.clipleaf-window * { all: unset; }`: then every property is yours.
+- Properties neither file sets come from your GTK theme. `~/.config/gtk-4.0/gtk.css` has the same priority as your `style.css`, so its rules also override the built-in style. For a clean slate, start with `.clipleaf-window * { all: unset; }`: then every property is yours.
 - Every clipleaf class starts with `clipleaf-`, so a GTK theme can't restyle it by accident.
 
 ## Recolor
@@ -27,7 +27,7 @@ The built-in style takes all its colors from these variables:
 | `--clipleaf-shadow-color` | `alpha(black, 0.18)` | the card's shadow |
 | `--clipleaf-dimming-color` | `alpha(black, 0.3)` | the dimming under the dialog |
 
-A dark theme ships in [themes/dark.css](themes/dark.css): copy it into your `style.css`, then add your own rules below it.
+An example dark style is in [themes/dark.css](../crates/gui/themes/dark.css): copy it into your `style.css`, then add your own rules below it.
 
 ## The tree
 
@@ -64,6 +64,7 @@ window.clipleaf-window                     full screen and transparent, a click 
     │   │       ╰── box
     │   │           ├── label.clipleaf-count
     │   │           ╰── box
+    │   │               ├── button.toggle.clipleaf-auto-paste-button > image   :checked while auto-paste is on
     │   │               ╰── button.clipleaf-clear-button > image
     │   ╰── label.clipleaf-message         shown instead of the list while not connected
     ╰── box.clipleaf-dialog-dimming        only while the dialog is open
@@ -76,6 +77,8 @@ window.clipleaf-window                     full screen and transparent, a click 
 tooltip > box > label.clipleaf-tooltip     every tooltip, in a window of its own
 ```
 
+Unclassed container nodes are simplified in the tree: select by class, not by the path.
+
 An item is one history entry. Its kind class says what it shows: `text` (also HTML, Markdown and passwords), `image`, `file` (a list of files) or `other`. An item with more than one kind (a browser image copy is an image and HTML) switches between them with ← → or its kind button (with `type_switcher`): the kind label and the preview (`.clipleaf-item-text`, `.clipleaf-item-thumbnail`) get `.clipleaf-slide-next` or `.clipleaf-slide-prev` for the slide-in animation, which a theme can restyle or turn off with `animation: none`.
 
 The search field has no frame until you type or click it: then it gets the accent border, which fades in. Style the field itself; `:focus-within` is always on while the popup is open, so it tells nothing.
@@ -87,7 +90,8 @@ The search field has no frame until you type or click it: then it gets the accen
 | `:hover`, `:selected` | `row` | the pointer is over it; it's the selected item |
 | `:hover`, `:active` | any button | the pointer is over it; it's pressed |
 | `:disabled` | `.clipleaf-card` and everything in it | the Clear dialog is open |
-| `:disabled` | `.clipleaf-page-button` | that page isn't loaded yet |
+| `:disabled` | `.clipleaf-page-button` | that page isn't loaded yet; « and »: no earlier or later pages |
+| `:checked` | `.clipleaf-auto-paste-button` | auto-paste is on |
 | `:first-child`, `:last-child` | `.clipleaf-page-button` | the « and » buttons |
 | `.pinned` | `.clipleaf-item` | the entry is pinned |
 | `.pending` | `.clipleaf-item-thumbnail` | the thumbnail is still being made |

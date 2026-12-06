@@ -21,14 +21,8 @@ use clipleaf_ipc::{
 };
 use common::{Daemon, GUARD, frame, raw_frame, sample_entry};
 
-fn status_reply(entries: u64) -> StatusReply {
-    StatusReply {
-        entries,
-        pinned: 0,
-        history_limit: 100,
-        clipboard_id: None,
-        primary_id: None,
-    }
+fn clear_reply(removed: u64) -> ClearReply {
+    ClearReply { removed }
 }
 
 fn list() -> List {
@@ -88,7 +82,7 @@ fn connect_to_missing_socket_is_io_error() {
 fn events_before_reply_are_queued_in_order() {
     let d = Daemon::spawn(|mut p| {
         p.handshake();
-        let (id, _) = p.recv_msg::<Status>();
+        let (id, _) = p.recv_msg::<Clear>();
         p.send(0, &Added { entry: sample_entry(1) });
         p.send(0, &Removed { id: 2 });
         p.send(0, &Cleared {});
@@ -100,10 +94,10 @@ fn events_before_reply_are_queued_in_order() {
             },
         );
         p.send(0, &Updated { entry: sample_entry(5) });
-        p.send(id, &status_reply(9));
+        p.send(id, &clear_reply(9));
     });
     let mut c = d.connect();
-    assert_eq!(c.call(&Status {}).unwrap(), status_reply(9));
+    assert_eq!(c.call(&Clear { include_pinned: false }).unwrap(), clear_reply(9));
     match next(&mut c) {
         Ok(Event::Added(a)) => assert_eq!(a.entry, sample_entry(1)),
         _ => panic!("expected Added"),
@@ -127,16 +121,16 @@ fn events_before_reply_are_queued_in_order() {
 fn event_and_reply_in_one_write_returns_promptly() {
     let d = Daemon::spawn(|mut p| {
         p.handshake();
-        let (id, _) = p.recv_msg::<Status>();
+        let (id, _) = p.recv_msg::<Clear>();
         let mut both = frame(0, &Removed { id: 7 });
-        both.extend(frame(id, &status_reply(1)));
+        both.extend(frame(id, &clear_reply(1)));
         p.send_raw(&both);
         // keep the socket open until the client is done, so EOF can't mask a hang
         p.wait_close();
     });
     let mut c = d.connect();
     let start = Instant::now();
-    let res = c.call(&Status {});
+    let res = c.call(&Clear { include_pinned: false });
     let took = start.elapsed();
     assert!(res.is_ok(), "{:?}", res.err());
     assert!(took < Duration::from_millis(500), "call took {took:?}");
@@ -186,13 +180,13 @@ fn next_event_blocks_until_an_event_arrives() {
 fn stale_reply_with_other_req_id_is_dropped() {
     let d = Daemon::spawn(|mut p| {
         p.handshake();
-        let (id, _) = p.recv_msg::<Status>();
-        p.send(id.wrapping_add(1000), &status_reply(666));
-        p.send(id - 1, &status_reply(667));
-        p.send(id, &status_reply(1));
+        let (id, _) = p.recv_msg::<Clear>();
+        p.send(id.wrapping_add(1000), &clear_reply(666));
+        p.send(id - 1, &clear_reply(667));
+        p.send(id, &clear_reply(1));
     });
     let mut c = d.connect();
-    assert_eq!(c.call(&Status {}).unwrap().entries, 1);
+    assert_eq!(c.call(&Clear { include_pinned: false }).unwrap().removed, 1);
     d.join();
 }
 
@@ -208,8 +202,8 @@ fn error_with_our_req_id_is_response_error_and_connection_stays_usable() {
                 message: "gone".into(),
             },
         );
-        let (id, _) = p.recv_msg::<Status>();
-        p.send(id, &status_reply(3));
+        let (id, _) = p.recv_msg::<Clear>();
+        p.send(id, &clear_reply(3));
     });
     let mut c = d.connect();
     match c.call(&list()) {
@@ -222,7 +216,7 @@ fn error_with_our_req_id_is_response_error_and_connection_stays_usable() {
         ),
         other => panic!("expected ResponseError, got {:?}", other.err()),
     }
-    assert_eq!(c.call(&Status {}).unwrap().entries, 3);
+    assert_eq!(c.call(&Clear { include_pinned: false }).unwrap().removed, 3);
     d.join();
 }
 
@@ -245,7 +239,7 @@ fn error_with_req_id_0_during_call_is_connection_error() {
         other => panic!("expected ConnectionError, got {:?}", other.err()),
     }
     // the daemon closes after a connection error: the client is poisoned, not left to hit EPIPE
-    assert!(matches!(c.call(&Status {}), Err(ClientError::Poisoned)));
+    assert!(matches!(c.call(&Clear { include_pinned: false }), Err(ClientError::Poisoned)));
     d.join();
 }
 
@@ -254,7 +248,7 @@ fn reply_of_wrong_type_with_our_req_id_is_unexpected_type() {
     let d = Daemon::spawn(|mut p| {
         p.handshake();
         let (id, _) = p.recv_msg::<List>();
-        p.send(id, &status_reply(1));
+        p.send(id, &clear_reply(1));
         let (id, _) = p.recv_msg::<List>();
         p.send(id, &list()); // a Request echoed back
         let (id, _) = p.recv_msg::<List>();
@@ -264,7 +258,7 @@ fn reply_of_wrong_type_with_our_req_id_is_unexpected_type() {
     });
     let mut c = d.connect();
     let expected = [
-        MessageType::Reply(RequestType::Status),
+        MessageType::Reply(RequestType::Clear),
         MessageType::Request(RequestType::List),
         MessageType::Unknown(0x0501),
         MessageType::Unknown(0x020A),
@@ -282,16 +276,16 @@ fn reply_of_wrong_type_with_our_req_id_is_unexpected_type() {
 fn unknown_event_index_and_unknown_category_with_req_id_0_are_skipped() {
     let d = Daemon::spawn(|mut p| {
         p.handshake();
-        let (id, _) = p.recv_msg::<Status>();
+        let (id, _) = p.recv_msg::<Clear>();
         p.send_raw(&raw_frame([4, 6], 0, &[0x81, 0xa1, b'x', 1]));
         p.send_raw(&raw_frame([4, 255], 0, &[]));
         p.send_raw(&raw_frame([5, 1], 0, &[0x80]));
         p.send_raw(&raw_frame([9, 9], 0, &[1, 2, 3]));
         p.send(0, &Removed { id: 5 });
-        p.send(id, &status_reply(2));
+        p.send(id, &clear_reply(2));
     });
     let mut c = d.connect();
-    assert_eq!(c.call(&Status {}).unwrap().entries, 2);
+    assert_eq!(c.call(&Clear { include_pinned: false }).unwrap().removed, 2);
     // only the known event was queued
     assert_eq!(expect_removed(next(&mut c)), 5);
     d.join();
@@ -301,11 +295,11 @@ fn unknown_event_index_and_unknown_category_with_req_id_0_are_skipped() {
 fn undecodable_reply_body_is_protocol_decode_error() {
     let d = Daemon::spawn(|mut p| {
         p.handshake();
-        let (id, _) = p.recv_msg::<Status>();
-        p.send_raw(&raw_frame([2, 2], id, &[0x80])); // StatusReply missing required fields
+        let (id, _) = p.recv_msg::<Clear>();
+        p.send_raw(&raw_frame([2, 6], id, &[0x80])); // ClearReply missing required fields
     });
     let mut c = d.connect();
-    let res = c.call(&Status {});
+    let res = c.call(&Clear { include_pinned: false });
     assert!(matches!(res, Err(ClientError::Protocol(ProtocolError::Decode(_)))), "{:?}", res.err());
     d.join();
 }
@@ -316,23 +310,23 @@ fn undecodable_reply_body_is_protocol_decode_error() {
 fn exactly_1024_queued_events_do_not_overflow() {
     let d = Daemon::spawn(|mut p| {
         p.handshake();
-        let (id, _) = p.recv_msg::<Status>();
+        let (id, _) = p.recv_msg::<Clear>();
         let mut batch = Vec::new();
         for i in 0..1024 {
             batch.extend(frame(0, &Removed { id: i }));
         }
-        batch.extend(frame(id, &status_reply(1)));
+        batch.extend(frame(id, &clear_reply(1)));
         p.send_raw(&batch);
-        let (id, _) = p.recv_msg::<Status>();
+        let (id, _) = p.recv_msg::<Clear>();
         p.send(0, &Removed { id: 7777 });
-        p.send(id, &status_reply(2));
+        p.send(id, &clear_reply(2));
     });
     let mut c = d.connect();
-    c.call(&Status {}).unwrap();
+    c.call(&Clear { include_pinned: false }).unwrap();
     for i in 0..1024 {
         assert_eq!(expect_removed(next(&mut c)), i);
     }
-    c.call(&Status {}).unwrap();
+    c.call(&Clear { include_pinned: false }).unwrap();
     assert_eq!(expect_removed(next(&mut c)), 7777);
     d.join();
 }
@@ -341,23 +335,23 @@ fn exactly_1024_queued_events_do_not_overflow() {
 fn event_queue_overflow_reports_once_then_delivers_new_events() {
     let d = Daemon::spawn(|mut p| {
         p.handshake();
-        let (id, _) = p.recv_msg::<Status>();
+        let (id, _) = p.recv_msg::<Clear>();
         let mut batch = Vec::new();
         for i in 0..1100 {
             batch.extend(frame(0, &Removed { id: i }));
         }
-        batch.extend(frame(id, &status_reply(1)));
+        batch.extend(frame(id, &clear_reply(1)));
         p.send_raw(&batch);
         // the client has now observed EventQueueFull and asks again
-        let (id, _) = p.recv_msg::<Status>();
+        let (id, _) = p.recv_msg::<Clear>();
         p.send(0, &Removed { id: 5000 });
         p.send(0, &Removed { id: 5001 });
-        p.send(id, &status_reply(2));
+        p.send(id, &clear_reply(2));
     });
     let mut c = d.connect();
-    assert_eq!(c.call(&Status {}).unwrap().entries, 1);
+    assert_eq!(c.call(&Clear { include_pinned: false }).unwrap().removed, 1);
     assert!(matches!(next(&mut c), Err(ClientError::EventQueueFull)));
-    assert_eq!(c.call(&Status {}).unwrap().entries, 2);
+    assert_eq!(c.call(&Clear { include_pinned: false }).unwrap().removed, 2);
     // none of the 1100 dropped events resurface, and the gap is reported only once
     assert_eq!(expect_removed(next(&mut c)), 5000);
     assert_eq!(expect_removed(next(&mut c)), 5001);
@@ -368,18 +362,18 @@ fn event_queue_overflow_reports_once_then_delivers_new_events() {
 fn exactly_1025_events_overflow() {
     let d = Daemon::spawn(|mut p| {
         p.handshake();
-        let (id, _) = p.recv_msg::<Status>();
+        let (id, _) = p.recv_msg::<Clear>();
         let mut batch = Vec::new();
         for i in 0..1025 {
             batch.extend(frame(0, &Removed { id: i }));
         }
-        batch.extend(frame(id, &status_reply(1)));
+        batch.extend(frame(id, &clear_reply(1)));
         p.send_raw(&batch);
         p.send(0, &Removed { id: 9000 });
         p.wait_close();
     });
     let mut c = d.connect();
-    c.call(&Status {}).unwrap();
+    c.call(&Clear { include_pinned: false }).unwrap();
     assert!(matches!(next(&mut c), Err(ClientError::EventQueueFull)));
     // sent after the overflow was reported -> delivered
     assert_eq!(expect_removed(next(&mut c)), 9000);
@@ -393,14 +387,14 @@ fn exactly_1025_events_overflow() {
 fn daemon_close_is_eof_then_poisoned() {
     let d = Daemon::spawn(|mut p| {
         p.handshake();
-        p.recv_msg::<Status>();
+        p.recv_msg::<Clear>();
         // drop the stream: EOF for the client
     });
     let mut c = d.connect();
-    let res = c.call(&Status {});
+    let res = c.call(&Clear { include_pinned: false });
     assert!(matches!(res, Err(ClientError::EofClosed)), "{:?}", res.err());
     d.join();
-    let res = c.call(&Status {});
+    let res = c.call(&Clear { include_pinned: false });
     assert!(matches!(res, Err(ClientError::Poisoned)), "{:?}", res.err());
     let ev = next(&mut c);
     assert!(matches!(ev, Err(ClientError::Poisoned)), "{:?}", ev.err());
@@ -423,7 +417,7 @@ fn eof_in_next_event_is_eof_closed() {
 fn oversized_frame_header_is_frame_too_big_and_poisons() {
     let d = Daemon::spawn(|mut p| {
         p.handshake();
-        let (id, _) = p.recv_msg::<Status>();
+        let (id, _) = p.recv_msg::<Clear>();
         let mut h = (32u32 * 1024 * 1024).to_le_bytes().to_vec(); // body > 32 MiB - 12
         h.extend([2, 2, 0, 0]);
         h.extend(id.to_le_bytes());
@@ -435,10 +429,10 @@ fn oversized_frame_header_is_frame_too_big_and_poisons() {
     });
     let mut c = d.connect();
     let start = Instant::now();
-    let res = c.call(&Status {});
+    let res = c.call(&Clear { include_pinned: false });
     assert!(matches!(res, Err(ClientError::Protocol(ProtocolError::FrameTooBig))), "{:?}", res.err());
     assert!(start.elapsed() < Duration::from_millis(500));
-    let res = c.call(&Status {});
+    let res = c.call(&Clear { include_pinned: false });
     assert!(matches!(res, Err(ClientError::Poisoned)), "{:?}", res.err());
     drop(c);
     d.join();
@@ -449,16 +443,16 @@ fn timeout_does_not_poison_and_late_reply_is_dropped() {
     let (tx, rx) = mpsc::channel::<()>();
     let d = Daemon::spawn(move |mut p| {
         p.handshake();
-        let (late, _) = p.recv_msg::<Status>();
+        let (late, _) = p.recv_msg::<Clear>();
         rx.recv().unwrap(); // until the client reported Timeout
-        p.send(late, &status_reply(111));
-        let (id, _) = p.recv_msg::<Status>();
+        p.send(late, &clear_reply(111));
+        let (id, _) = p.recv_msg::<Clear>();
         assert_ne!(id, late);
-        p.send(id, &status_reply(222));
+        p.send(id, &clear_reply(222));
     });
     let mut c = Client::connect_handshake(&d.path, 4096, 4096, Some(Duration::from_millis(200))).unwrap();
     let start = Instant::now();
-    let res = c.call(&Status {});
+    let res = c.call(&Clear { include_pinned: false });
     let took = start.elapsed();
     assert!(matches!(res, Err(ClientError::Timeout)), "{:?}", res.err());
     assert!(
@@ -467,7 +461,7 @@ fn timeout_does_not_poison_and_late_reply_is_dropped() {
     );
     tx.send(()).unwrap();
     c.set_call_timeout(Some(GUARD)).unwrap();
-    assert_eq!(c.call(&Status {}).unwrap().entries, 222);
+    assert_eq!(c.call(&Clear { include_pinned: false }).unwrap().removed, 222);
     d.join();
 }
 
@@ -517,7 +511,7 @@ fn req_ids_count_up_from_1_and_are_never_0() {
         ids
     });
     let mut c = d.connect();
-    let _ = c.call(&Status {});
+    let _ = c.call(&Clear { include_pinned: false });
     let _ = c.call(&list());
     let _ = c.call(&Delete { id: 1 });
     let _ = c.call(&Pin { id: 1, pinned: true });
@@ -545,25 +539,26 @@ fn every_request_type_reaches_the_daemon_with_its_type() {
         types
     });
     let mut c = d.connect();
-    let _ = c.call(&Status {});
     let _ = c.call(&list());
-    let _ = c.call(&Restore {
-        id: 1,
-        selection: Selection::Both,
-        kind: None,
-    });
+    let _ = c.call(&Restore { id: 1, kind: None });
     let _ = c.call(&Pin { id: 1, pinned: false });
     let _ = c.call(&Delete { id: 1 });
     let _ = c.call(&Clear { include_pinned: false });
     let _ = c.call(&Subscribe { thumbs: false });
+    let _ = c.call(&Paste {
+        layout: None,
+        caps_lock: false,
+        num_lock: false,
+        shortcut: None,
+    });
     let want: Vec<_> = [
-        RequestType::Status,
         RequestType::List,
         RequestType::Restore,
         RequestType::Pin,
         RequestType::Delete,
         RequestType::Clear,
         RequestType::Subscribe,
+        RequestType::Paste,
     ]
     .into_iter()
     .map(MessageType::Request)
@@ -575,9 +570,9 @@ fn every_request_type_reaches_the_daemon_with_its_type() {
 fn oversized_request_is_rejected_locally_and_connection_stays_usable() {
     let d = Daemon::spawn(|mut p| {
         p.handshake();
-        // the oversized List never reaches the daemon; the next frame is the Status
-        let (id, _) = p.recv_msg::<Status>();
-        p.send(id, &status_reply(4));
+        // the oversized List never reaches the daemon; the next frame is the Clear
+        let (id, _) = p.recv_msg::<Clear>();
+        p.send(id, &clear_reply(4));
     });
     let mut c = d.connect();
     let big = List {
@@ -588,7 +583,7 @@ fn oversized_request_is_rejected_locally_and_connection_stays_usable() {
     };
     let res = c.call(&big);
     assert!(matches!(res, Err(ClientError::Protocol(ProtocolError::FrameTooBig))), "{:?}", res.err());
-    assert_eq!(c.call(&Status {}).unwrap().entries, 4);
+    assert_eq!(c.call(&Clear { include_pinned: false }).unwrap().removed, 4);
     d.join();
 }
 
@@ -667,14 +662,14 @@ fn as_fd_is_readable_when_an_event_arrives_and_not_after_draining() {
 fn event_read_ahead_by_call_is_queued_without_fd_readiness() {
     let d = Daemon::spawn(|mut p| {
         p.handshake();
-        let (id, _) = p.recv_msg::<Status>();
+        let (id, _) = p.recv_msg::<Clear>();
         let mut both = frame(0, &Removed { id: 9 });
-        both.extend(frame(id, &status_reply(3)));
+        both.extend(frame(id, &clear_reply(3)));
         p.send_raw(&both); // one write: the client reads both in one go
         p.wait_close();
     });
     let mut c = d.connect();
-    assert_eq!(c.call(&Status {}).unwrap(), status_reply(3));
+    assert_eq!(c.call(&Clear { include_pinned: false }).unwrap(), clear_reply(3));
     assert!(!fd_readable(&c), "the read-ahead event must not leave bytes in the socket");
     assert_eq!(expect_removed(c.next_event(Some(Duration::ZERO)).map(|e| e.expect("queued event"))), 9);
     assert!(matches!(c.next_event(Some(Duration::ZERO)), Ok(None)));
@@ -690,10 +685,10 @@ fn next_queued_event_returns_the_events_a_call_read_in_order_and_never_reads_the
     let (sent_tx, sent_rx) = mpsc::channel::<()>();
     let d = Daemon::spawn(move |mut p| {
         p.handshake();
-        let (id, _) = p.recv_msg::<Status>();
+        let (id, _) = p.recv_msg::<Clear>();
         let mut batch = frame(0, &Removed { id: 1 });
         batch.extend(frame(0, &Removed { id: 2 }));
-        batch.extend(frame(id, &status_reply(1)));
+        batch.extend(frame(id, &clear_reply(1)));
         p.send_raw(&batch);
         // Only after the call returned: this one is in the socket, not in the client's queue.
         go_rx.recv().unwrap();
@@ -702,7 +697,7 @@ fn next_queued_event_returns_the_events_a_call_read_in_order_and_never_reads_the
         p.wait_close();
     });
     let mut c = d.connect();
-    c.call(&Status {}).unwrap();
+    c.call(&Clear { include_pinned: false }).unwrap();
     go_tx.send(()).unwrap();
     sent_rx.recv().unwrap();
 
@@ -719,17 +714,17 @@ fn next_queued_event_returns_the_events_a_call_read_in_order_and_never_reads_the
 fn a_full_queue_is_reported_once_by_next_queued_event_with_nothing_queued_after_it() {
     let d = Daemon::spawn(|mut p| {
         p.handshake();
-        let (id, _) = p.recv_msg::<Status>();
+        let (id, _) = p.recv_msg::<Clear>();
         let mut batch = Vec::new();
         for i in 0..1025 {
             batch.extend(frame(0, &Removed { id: i }));
         }
-        batch.extend(frame(id, &status_reply(1)));
+        batch.extend(frame(id, &clear_reply(1)));
         p.send_raw(&batch);
         p.wait_close();
     });
     let mut c = d.connect();
-    c.call(&Status {}).unwrap();
+    c.call(&Clear { include_pinned: false }).unwrap();
     assert!(matches!(c.next_queued_event(), Err(ClientError::EventQueueFull)));
     assert!(
         matches!(c.next_queued_event(), Ok(None)),
@@ -745,37 +740,37 @@ fn discard_queued_events_drops_the_queue_and_the_full_flag_and_later_events_stil
     let d = Daemon::spawn(|mut p| {
         p.handshake();
         // A few queued events, discarded.
-        let (id, _) = p.recv_msg::<Status>();
+        let (id, _) = p.recv_msg::<Clear>();
         let mut batch = frame(0, &Removed { id: 1 });
         batch.extend(frame(0, &Removed { id: 2 }));
-        batch.extend(frame(id, &status_reply(1)));
+        batch.extend(frame(id, &clear_reply(1)));
         p.send_raw(&batch);
         // An overflow, discarded.
-        let (id, _) = p.recv_msg::<Status>();
+        let (id, _) = p.recv_msg::<Clear>();
         let mut batch = Vec::new();
         for i in 0..1100 {
             batch.extend(frame(0, &Removed { id: i }));
         }
-        batch.extend(frame(id, &status_reply(2)));
+        batch.extend(frame(id, &clear_reply(2)));
         p.send_raw(&batch);
         // After the discard.
-        let (id, _) = p.recv_msg::<Status>();
+        let (id, _) = p.recv_msg::<Clear>();
         let mut batch = frame(0, &Removed { id: 4242 });
-        batch.extend(frame(id, &status_reply(3)));
+        batch.extend(frame(id, &clear_reply(3)));
         p.send_raw(&batch);
         p.wait_close();
     });
     let mut c = d.connect();
-    c.call(&Status {}).unwrap();
+    c.call(&Clear { include_pinned: false }).unwrap();
     c.discard_queued_events();
     assert!(matches!(c.next_queued_event(), Ok(None)));
 
-    c.call(&Status {}).unwrap();
+    c.call(&Clear { include_pinned: false }).unwrap();
     c.discard_queued_events();
     assert!(matches!(c.next_queued_event(), Ok(None)), "the full flag survived the discard");
     assert!(matches!(c.next_event(Some(Duration::ZERO)), Ok(None)));
 
-    c.call(&Status {}).unwrap();
+    c.call(&Clear { include_pinned: false }).unwrap();
     assert_eq!(expect_removed(c.next_queued_event().map(|e| e.expect("queued"))), 4242);
     assert!(matches!(c.next_queued_event(), Ok(None)));
     drop(c);

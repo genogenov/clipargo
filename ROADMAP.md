@@ -1,18 +1,19 @@
 # Roadmap
 
 - History service `clipleafd`
-  - Case-insensitive search over the full content of every entry, file names included
-  - More settings: a per-entry size limit, image type preferences, extra fetched types, BLAKE3 hashing, preview length
+  - Search the full content of every entry, not only its preview (`inline_max_bytes`)
+  - More settings: a per-entry size limit, image type preferences, extra fetched types, BLAKE3 hashing, a preview length separate from `inline_max_bytes`
   - Restart into a changed `config.toml` on its own, without `systemctl --user reload`
   - Password manager copies (with `record_passwords`): an option to keep them in memory only, with an expiry
   - Larger histories (tens of thousands of entries) need a leaner in-memory index
-  - Thumbnails made in a separate helper process with kernel memory and time limits, so a bad image can't take the daemon down
+  - Thumbnails made in a separate helper process with kernel memory and time limits, so a bad image can't take the history service down
   - WebP thumbnails
-  - Tests and benchmarks: copy-to-recorded time, pastes served by the daemon, memory
+  - Restore to the primary selection, and a status request, over the IPC protocol
+  - Benchmarks: the time from a copy until it is recorded
 - Popup `clipleaf-default-gui`
-  - Daemon status (entry count, history limit) in the pop-up
+  - The history limit and the history service's state in the popup
   - Restart into a changed `config.toml` on its own
-  - Live reload of `style.css` (re-measure the pages row height, taken at realize)
+  - Live reload of `style.css`
   - Large preview of the original image
 - TUI
   - Runs in any terminal, started from a keybinding; the user's window rules decide whether it floats
@@ -21,14 +22,13 @@
   - The copy and paste options that make sense: primary selection, paste as plain text, pick a MIME type
   - A few styling options in TOML
 - `clipleafctl`
-  - Control the daemon from scripts: status, list, search, print, restore, pin, delete and clear entries
+  - Control the history service from scripts: status, list, search, print, restore, pin, delete and clear entries
   - Output for dmenu-style pickers like fuzzel, rofi and wofi
 - `copy`
   - `--file`: copy files the way a file manager does, so they paste into Nautilus, Dolphin or an upload dialog
   - MIME type inferred from the input
   - Several pastes at once
-- Multiple seats: `--seat` for `copy` and `paste`, `seat` in the daemon and GUI configs (the first seat by default)
-- Documentation rewrite: a new README, a configuration reference (every daemon and GUI setting, its range and why, in its own file), and every other .md file
+- Multiple seats: `--seat` for `copy` and `paste`, `seat` in the history service and popup configs (the first seat by default)
 - Packaging for the major distros
 
 ## Nice to have
@@ -37,5 +37,5 @@
 - Clipboard syncing across devices
 - `clipleafctl --json` output for scripts
 - `paste -t text`: the best text type
-- `paste -t image`: the first offered type with that prefix, like `wl-paste`
+- `paste -t image`: the first offered type with that prefix
 - `paste > shot.png`: pick the MIME type from the output file name

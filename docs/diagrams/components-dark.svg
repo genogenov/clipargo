@@ -45,6 +45,6 @@
 <line x1="490" y1="282" x2="490" y2="460" stroke="#6e7681" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
 <text x="498" y="430" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-style="italic" fill="#9198a1" text-anchor="start">layer-shell</text>
 <line x1="670" y1="402" x2="670" y2="460" stroke="#6e7681" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
-<text x="678" y="436" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-style="italic" fill="#9198a1" text-anchor="start">data-control, virtual keyboard</text>
+<text x="678" y="436" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-style="italic" fill="#9198a1" text-anchor="start">data-control, virtual keyboard, foreign-toplevel</text>
 <line x1="505" y1="520" x2="505" y2="570" stroke="#6e7681" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
 </svg>

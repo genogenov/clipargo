@@ -11,7 +11,7 @@ use clipleaf_ipc::{
     protocol::{
         handshake::ErrorCode,
         header::RequestType,
-        v1::models::{List, ListReply, Restore, RestoreReply, Selection},
+        v1::models::{List, ListReply, Restore, RestoreReply},
     },
 };
 use common::{ipc::*, *};
@@ -24,8 +24,8 @@ fn client(daemon: &mut Daemon) -> Client {
     Client::connect_handshake(daemon.socket(), 4096, 64 * 1024, Some(GUARD)).expect("handshake")
 }
 
-fn restore(client: &mut Client, id: u64, selection: Selection) -> Result<RestoreReply, ClientError> {
-    client.call(&Restore { id, selection, kind: None })
+fn restore(client: &mut Client, id: u64) -> Result<RestoreReply, ClientError> {
+    client.call(&Restore { id, kind: None })
 }
 
 fn ids(client: &mut Client) -> Vec<u64> {
@@ -55,7 +55,7 @@ fn a_restored_entry_is_offered_with_every_stored_type_and_is_listed_first_once_t
     let older = daemon.copy_new(&[(UTF8, b"older text"), (PNG, &image)]).id;
     let newer = daemon.copy_new(&[(UTF8, b"newer")]).id;
 
-    assert_eq!(restore(&mut client, older, Selection::Clipboard).expect("Restore"), RestoreReply {});
+    assert_eq!(restore(&mut client, older).expect("Restore"), RestoreReply {});
     // No polling: the reply is sent only after the move to the top is visible.
     assert_eq!(ids(&mut client), [older, newer]);
 
@@ -79,7 +79,7 @@ fn a_copy_after_a_restore_is_listed_above_the_restored_entry() {
     let mut client = client(&mut daemon);
     let a = daemon.copy_new(&[(UTF8, b"a")]).id;
     let b = daemon.copy_new(&[(UTF8, b"b")]).id;
-    restore(&mut client, a, Selection::Clipboard).expect("Restore");
+    restore(&mut client, a).expect("Restore");
     let source = daemon.wait_restore();
     assert!(matches!(daemon.next_record(), wal::Record::Touch { id, .. } if id == a));
 
@@ -98,7 +98,7 @@ fn the_restored_entry_stays_first_after_a_restart() {
     let mut client = client(&mut daemon);
     let a = daemon.copy_new(&[(UTF8, b"a")]).id;
     let b = daemon.copy_new(&[(UTF8, b"b")]).id;
-    restore(&mut client, a, Selection::Clipboard).expect("Restore");
+    restore(&mut client, a).expect("Restore");
     assert!(matches!(daemon.next_record(), wal::Record::Touch { id, .. } if id == a));
     drop(client);
     daemon.stop();
@@ -114,27 +114,12 @@ fn an_unknown_id_gets_not_found_and_takes_no_selection() {
     let mut client = client(&mut daemon);
     let a = daemon.copy_new(&[(UTF8, b"a")]).id;
 
-    assert_eq!(error_code(restore(&mut client, a + 1000, Selection::Clipboard)), ErrorCode::NotFound);
+    assert_eq!(error_code(restore(&mut client, a + 1000)), ErrorCode::NotFound);
     // The connection stays usable, and the next selection the daemon sets is this restore's.
-    restore(&mut client, a, Selection::Clipboard).expect("Restore");
+    restore(&mut client, a).expect("Restore");
     let source = daemon.wait_restore();
     assert_eq!(daemon.paste(source.id, UTF8.as_bytes()), b"a");
     assert_eq!(daemon.sets().len(), 1, "{:?}", daemon.sets());
-}
-
-#[test]
-fn the_primary_selection_gets_bad_request_and_the_connection_stays_usable() {
-    let mut daemon = Daemon::start();
-    let mut client = client(&mut daemon);
-    let a = daemon.copy_new(&[(UTF8, b"a")]).id;
-
-    for selection in [Selection::Primary, Selection::Both] {
-        assert_eq!(error_code(restore(&mut client, a, selection)), ErrorCode::BadRequest, "{selection:?}");
-    }
-    restore(&mut client, a, Selection::Clipboard).expect("Restore");
-    let source = daemon.wait_restore();
-    assert_eq!(daemon.sets().len(), 1, "{:?}", daemon.sets());
-    assert_eq!(daemon.paste(source.id, UTF8.as_bytes()), b"a");
 }
 
 #[test]

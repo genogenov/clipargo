@@ -6,7 +6,6 @@ pub const MAX_FRAME_LEN: u32 = 32 * 1024 * 1024;
 #[repr(u8)]
 pub enum RequestType {
     Hello = 1,
-    Status,
     List,
     Restore,
     Pin,
@@ -105,7 +104,6 @@ const fn make_req_types() -> [Option<RequestType>; u8::MAX as usize + 1] {
     let mut arr = [None; u8::MAX as usize + 1];
 
     arr[RequestType::Hello as usize] = Some(RequestType::Hello);
-    arr[RequestType::Status as usize] = Some(RequestType::Status);
     arr[RequestType::List as usize] = Some(RequestType::List);
     arr[RequestType::Restore as usize] = Some(RequestType::Restore);
     arr[RequestType::Pin as usize] = Some(RequestType::Pin);

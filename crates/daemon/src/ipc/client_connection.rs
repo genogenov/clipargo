@@ -441,7 +441,6 @@ impl<T: RequestMessageHandler> IpcClientConnection<T> {
                 }
                 Ok(())
             }
-            RequestType::Status => Self::write_error(out_buf, req.0.req_id, ErrorCode::Unavailable, format!("{:?} is not supported yet", req.2)),
             RequestType::List => {
                 let Some(msg) = Self::decode_request::<List>(state, out_buf, req)? else {
                     return Ok(());

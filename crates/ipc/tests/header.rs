@@ -2,9 +2,8 @@
 
 use clipleaf_ipc::protocol::header::{EventType, HEADER_LEN, Header, MAX_FRAME_LEN, MAX_REQUEST_LEN, MessageType, RequestType};
 
-const ALL_REQUESTS: [RequestType; 9] = [
+const ALL_REQUESTS: [RequestType; 8] = [
     RequestType::Hello,
-    RequestType::Status,
     RequestType::List,
     RequestType::Restore,
     RequestType::Pin,
@@ -39,7 +38,7 @@ fn encode_pins_exact_wire_bytes() {
         flags: 9,
         req_id: 0xDEAD_BEEF,
     };
-    assert_eq!(h.encode(), [0x01, 0x02, 0x03, 0x04, 1, 3, 7, 9, 0xEF, 0xBE, 0xAD, 0xDE]);
+    assert_eq!(h.encode(), [0x01, 0x02, 0x03, 0x04, 1, 2, 7, 9, 0xEF, 0xBE, 0xAD, 0xDE]);
 
     let ev = Header {
         len: 1,
@@ -53,7 +52,7 @@ fn encode_pins_exact_wire_bytes() {
 
 #[test]
 fn decode_pins_exact_wire_bytes() {
-    let h = Header::decode(&[0xFF, 0xFF, 0xFF, 0xFF, 2, 8, 1, 0x80, 0x01, 0x00, 0x00, 0x80]);
+    let h = Header::decode(&[0xFF, 0xFF, 0xFF, 0xFF, 2, 7, 1, 0x80, 0x01, 0x00, 0x00, 0x80]);
     assert_eq!(h.len, u32::MAX);
     assert_eq!(h.msg_type, MessageType::Reply(RequestType::Subscribe));
     assert_eq!(h.nfds, 1);
@@ -96,6 +95,7 @@ fn every_request_type_maps_to_its_index_as_request_and_reply() {
         assert_eq!(MessageType::from_wire(1, index), MessageType::Request(r));
         assert_eq!(MessageType::from_wire(2, index), MessageType::Reply(r));
     }
+    assert_eq!(MessageType::from_wire(1, 9), MessageType::Unknown(0x0109));
 }
 
 #[test]
