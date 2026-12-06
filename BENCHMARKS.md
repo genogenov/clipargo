@@ -8,6 +8,8 @@ Everything below is measured with [`bench/bench.sh`](bench/bench.sh) in a privat
 
 ## Copy and paste
 
+`clipleaf-copy` and `clipleaf-paste` are clipleaf's command-line copy and paste tools; the history service and the popup aren't running in this part.
+
 Payloads up to 1 MiB are random base64 text; the 100 MiB payload is random bytes. Copies of up to 128 KiB are kept in memory, and larger ones are written to a temporary file, so the 1 MiB and 100 MiB rows take the file path. Each paste reads from a `clipleaf-copy` of the same data.
 
 | | Time | Memory |

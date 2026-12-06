@@ -1,6 +1,6 @@
 # Roadmap
 
-- History daemon `clipleafd`
+- History service `clipleafd`
   - Case-insensitive search over the full content of every entry, file names included
   - More settings: a per-entry size limit, image type preferences, extra fetched types, BLAKE3 hashing, preview length
   - Restart into a changed `config.toml` on its own, without `systemctl --user reload`
@@ -9,7 +9,7 @@
   - Thumbnails made in a separate helper process with kernel memory and time limits, so a bad image can't take the daemon down
   - WebP thumbnails
   - Tests and benchmarks: copy-to-recorded time, pastes served by the daemon, memory
-- GUI `clipleaf-default-gui`
+- Popup `clipleaf-default-gui`
   - Daemon status (entry count, history limit) in the pop-up
   - Restart into a changed `config.toml` on its own
   - Live reload of `style.css` (re-measure the pages row height, taken at realize)

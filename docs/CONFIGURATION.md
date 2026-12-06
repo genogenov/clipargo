@@ -1,8 +1,8 @@
 # Configuration
 
-clipleaf has two optional config files: one for the history daemon `clipleafd` and one for the popup `clipleaf-default-gui`. Without them everything runs on the defaults.
+clipleaf has two optional config files: one for the history service `clipleafd`, the background program that records what you copy, and one for the popup `clipleaf-default-gui`, which shows your history. Without them everything runs on the defaults.
 
-## `clipleafd` (history daemon)
+## `clipleafd` (history service)
 
 Run it once per session. It records every copy, keeps the last 100 entries (pinned ones don't count) in `$XDG_STATE_HOME/clipleaf`, and puts the latest entry back on the clipboard when the app you copied from exits or clears it, and at startup if the clipboard is empty. Only one instance runs per session.
 
@@ -60,7 +60,7 @@ Exit codes: 0 after a signal (SIGTERM, SIGINT), 1 on an error, 64 bad arguments,
 
 ## `clipleaf-default-gui` (popup)
 
-A pop-up that stays running hidden and appears instantly on a keybinding. Bind the toggle command, which starts the GUI if it isn't running:
+A popup that stays running hidden and appears instantly on a keybinding. Bind the toggle command, which starts the GUI if it isn't running:
 
 ```
 bind = SUPER, V, exec, clipleaf-default-gui-ctl toggle   # Hyprland
@@ -68,12 +68,12 @@ bind = SUPER, V, exec, clipleaf-default-gui-ctl toggle   # Hyprland
 
 To make the first toggle instant too, start the GUI hidden with the session: `exec-once = clipleaf-default-gui` (Hyprland; sway: `exec`, niri: `spawn-at-startup`).
 
-`clipleaf-default-gui-ctl [show|hide|toggle|quit]` (no argument = toggle). Esc or a click outside the pop-up closes it. Pick an entry with a click, or with the arrow keys and Enter: it goes back on the clipboard, the pop-up closes, and the daemon pastes it into the app that had focus. The paste button at the bottom turns auto-paste on and off, and remembers it.
+`clipleaf-default-gui-ctl [show|hide|toggle|quit]` (no argument = toggle). Esc or a click outside the popup closes it. Pick an entry with a click, or with the arrow keys and Enter: it goes back on the clipboard, the popup closes, and the daemon pastes it into the app that had focus. The paste button at the bottom turns auto-paste on and off, and remembers it.
 
-Settings go in `config.toml` next to `style.css` (same lookup as the daemon's, under `clipleaf-default-gui/`). A typo or a bad value doesn't stop the GUI: it runs on the defaults and the pop-up shows a warning, with the line and the reason on hover. They apply at the next start (`clipleaf-default-gui-ctl quit`), except `auto_paste`:
+Settings go in `config.toml` next to `style.css` (same lookup as the daemon's, under `clipleaf-default-gui/`). A typo or a bad value doesn't stop the GUI: it runs on the defaults and the popup shows a warning, with the line and the reason on hover. They apply at the next start (`clipleaf-default-gui-ctl quit`), except `auto_paste`:
 
 ```toml
-auto_paste = true        # also the button in the pop-up
+auto_paste = true        # also the button in the popup
 position = "pointer"     # or "center": on the monitor the compositor picks
 renderer = "gl"          # "cairo", "vulkan", or "auto" for GTK's pick; GSK_RENDERER wins
 search_mode = "literal"  # or "all_words": every word anywhere, in any order
@@ -88,13 +88,13 @@ text_chars = 700         # 50 to 5000: characters a row shows; an emoji or accen
 thumb_height = 200       # 32 to 256, in pixels
 ```
 
-With `position = "pointer"` the pop-up opens with its top-left corner at the mouse pointer, on the pointer's monitor. It needs `zwlr_layer_shell_v1` and `wl_output` version 4. If the compositor doesn't report the pointer within 250 ms (for example while sway's or niri's hide-when-typing option hides it), the pop-up opens centered; without `zwlr_layer_shell_v1` (GNOME) it always opens centered. A click beside the card or Esc closes it; a click on another monitor goes to the app there.
+With `position = "pointer"` the popup opens with its top-left corner at the mouse pointer, on the pointer's monitor. It needs `zwlr_layer_shell_v1` and `wl_output` version 4. If the compositor doesn't report the pointer within 250 ms (for example while sway's or niri's hide-when-typing option hides it), the popup opens centered; without `zwlr_layer_shell_v1` (GNOME) it always opens centered. A click beside the card or Esc closes it; a click on another monitor goes to the app there.
 
 Styles can be overridden in `$XDG_CONFIG_HOME/clipleaf-default-gui/style.css` (or `~/.config/clipleaf-default-gui/style.css`): see [crates/gui/STYLING.md](../crates/gui/STYLING.md) for the class names, states and color variables.
 
 ### Hyprland
 
-Hyprland fades layer surfaces in and out by default, so the pop-up fades in instead of appearing at once. A layer rule for its namespace, `clipleaf-default-gui`, turns that off (Lua config, Hyprland 0.57):
+Hyprland fades layer surfaces in and out by default, so the popup fades in instead of appearing at once. A layer rule for its namespace, `clipleaf-default-gui`, turns that off (Lua config, Hyprland 0.57):
 
 ```lua
 hl.layer_rule({

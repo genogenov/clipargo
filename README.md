@@ -22,7 +22,7 @@ Up and running in minutes, with a look and behavior you can tailor to fit your n
 - **Nothing lost.** Rich text, images and files come back in every format the app offered, and you choose whether text pastes formatted or plain.
 - **Find anything.** Type to search, flip through pages, pin favorites, delete what you don't need. Your history survives reboots, and what you copied stays available after the app you copied it from closes.
 - **Looks the way you want.** Every color and size is easy to change with regular CSS.
-- **Fast and light.** Small pastes take under a millisecond, the history service uses under 1 MB of its own memory and never wakes up while idle, and a copy stays available from a background process using 1 MB of its own memory, even for 100 MB of data. All measured with a script you can run yourself ([benchmarks](BENCHMARKS.md)).
+- **Fast and light.** Small pastes take under a millisecond, the background service that keeps your history uses under 1 MB of its own memory and never wakes up while idle, and a copy stays available from a background process using 1 MB of its own memory, even for 100 MB of data. All measured with a script you can run yourself ([benchmarks](BENCHMARKS.md)).
 - **Works from the command line too.** Copy and paste tools for your scripts and terminal.
 
 ### Make it yours with CSS
@@ -54,11 +54,22 @@ Pick an entry and press Enter: clipleaf pastes it into the app you were using, w
   <img src="docs/demos/terminal-paste.gif" alt="A command copied in the browser is picked from the clipleaf popup and appears at a terminal prompt" width="900">
 </p>
 
+## What's included
+
+clipleaf is a set of small programs:
+
+| Program | What it does |
+| --- | --- |
+| `clipleafd` | The history service: runs in the background, records what you copy and keeps your history |
+| `clipleaf-default-gui` | The popup that shows your history |
+| `clipleaf-default-gui-ctl` | Opens and closes the popup; bind a key to it |
+| `clipleaf-copy`, `clipleaf-paste` | Copy and paste from the command line and scripts; they work without the others |
+
 ## Quick start
 
 **1. Install clipleaf:** see [Installation](#installation).
 
-**2. Start the history service** with your session. There are two ways to set it up: 1. as a systemd service, or 2. with your compositor's autostart.
+**2. Start the history service** with your session. It's `clipleafd`, the background program that records what you copy, so it must run for clipleaf to remember anything. There are two ways to set it up: 1. as a systemd service, or 2. with your compositor's autostart.
 
 <details>
 <summary><b>1. systemd</b></summary>
@@ -108,9 +119,9 @@ clipleafd
 
 </details>
 
-More details in [Configuration](docs/CONFIGURATION.md#clipleafd-history-daemon).
+More details in [Configuration](docs/CONFIGURATION.md#clipleafd-history-service).
 
-**3. Bind a key to the popup:**
+**3. Bind a key to the popup.** `clipleaf-default-gui-ctl toggle` opens the popup, or closes it if it's open:
 
 | Compositor | Config line |
 | --- | --- |
@@ -154,7 +165,7 @@ That's it: copy something, press the key, pick an entry.
 
 ## Installation
 
-Distro packages are on the way. Until then, build from source: you need a recent Rust toolchain and the GTK 4 and gtk4-layer-shell development files ([versions](#requirements)). This installs into `~/.local/bin`; make sure it's on your `PATH`:
+Distro packages are on the way. Until then, build from source: you need a recent Rust toolchain and the GTK 4 and gtk4-layer-shell development files ([versions](#requirements)). This installs all the programs into `~/.local/bin`; make sure it's on your `PATH`:
 
 ```sh
 git clone https://github.com/genogenov/clipleaf && cd clipleaf
@@ -180,15 +191,15 @@ clipleaf needs a compositor with a data-control protocol: `ext_data_control_mana
 
 Dependencies:
 
-- `clipleaf-copy`, `clipleaf-paste` and `clipleafd` need no libraries beyond the base system at runtime, and Rust ≥ 1.88 to build.
+- The command-line tools (`clipleaf-copy`, `clipleaf-paste`) and the history service (`clipleafd`) need no libraries beyond the base system at runtime, and Rust ≥ 1.88 to build.
 - The popup, `clipleaf-default-gui`, also needs GTK ≥ 4.18 and gtk4-layer-shell ≥ 1.0.4, and Rust ≥ 1.93 to build. Arch and Debian 13 have them (both checked in CI); Debian 12 and Ubuntu 24.04 are too old.
-- systemd is optional: it runs `clipleafd` in the [quick start](#quick-start), but any way of starting it at login works.
+- systemd is optional: the [quick start](#quick-start) can use it to start the history service, but any way of starting it at login works.
 
 ## Documentation
 
 - [Configuration](docs/CONFIGURATION.md): the history service, the popup and auto-paste
 - [Styling](crates/gui/STYLING.md): the CSS classes, states and color variables of the popup
-- [Command line](docs/CLI.md): `clipleaf-copy` and `clipleaf-paste`
+- [Command line](docs/CLI.md): the copy and paste tools, `clipleaf-copy` and `clipleaf-paste`
 - [Benchmarks](BENCHMARKS.md): how fast it is, and how to measure it yourself
 - [Architecture](docs/ARCHITECTURE.md): the components, the tech stack and the engineering choices behind them
 - [Control protocol](crates/ipc/PROTOCOL.md): build your own UI or script on top of the history service

@@ -1,6 +1,6 @@
-# Styling clipleaf-default-gui
+# Styling the popup
 
-The pop-up is plain GTK 4, styled with GTK CSS. Put your rules in `$XDG_CONFIG_HOME/clipleaf-default-gui/style.css`, or `~/.config/clipleaf-default-gui/style.css` when `XDG_CONFIG_HOME` is not set. Restart the GUI to apply them. Parse errors are logged with the line and column.
+The popup, `clipleaf-default-gui`, is plain GTK 4, styled with GTK CSS. Put your rules in `$XDG_CONFIG_HOME/clipleaf-default-gui/style.css`, or `~/.config/clipleaf-default-gui/style.css` when `XDG_CONFIG_HOME` is not set. Restart the GUI to apply them. Parse errors are logged with the line and column.
 
 ## How it layers
 
@@ -32,9 +32,9 @@ A dark theme ships in [themes/dark.css](themes/dark.css): copy it into your `sty
 ## The tree
 
 ```text
-window.clipleaf-window                     full screen and transparent, a click on it closes the pop-up
+window.clipleaf-window                     full screen and transparent, a click on it closes the popup
 ╰── overlay
-    ├── box.clipleaf-card                  the visible pop-up; :disabled while the dialog is open
+    ├── box.clipleaf-card                  the visible popup; :disabled while the dialog is open
     │   ├── box.clipleaf-header
     │   │   ╰── box.clipleaf-search
     │   │       ╰── entry.search.clipleaf-search-field   > image, text > placeholder
@@ -78,7 +78,7 @@ tooltip > box > label.clipleaf-tooltip     every tooltip, in a window of its own
 
 An item is one history entry. Its kind class says what it shows: `text` (also HTML, Markdown and passwords), `image`, `file` (a list of files) or `other`. An item with more than one kind (a browser image copy is an image and HTML) switches between them with ← → or its kind button (with `type_switcher`): the kind label and the preview (`.clipleaf-item-text`, `.clipleaf-item-thumbnail`) get `.clipleaf-slide-next` or `.clipleaf-slide-prev` for the slide-in animation, which a theme can restyle or turn off with `animation: none`.
 
-The search field has no frame until you type or click it: then it gets the accent border, which fades in. Style the field itself; `:focus-within` is always on while the pop-up is open, so it tells nothing.
+The search field has no frame until you type or click it: then it gets the accent border, which fades in. Style the field itself; `:focus-within` is always on while the popup is open, so it tells nothing.
 
 ## States
 
@@ -106,7 +106,7 @@ State classes are always written on a clipleaf class: `.clipleaf-item.pinned`, n
 ## Examples
 
 ```css
-/* compact items, a stronger selection, the desktop dimmed behind the pop-up */
+/* compact items, a stronger selection, the desktop dimmed behind the popup */
 .clipleaf-item { padding: 3px 8px; }
 .clipleaf-item-info { font-size: 0.8em; }
 .clipleaf-list row:selected { background-color: alpha(var(--clipleaf-accent-color), 0.25); }

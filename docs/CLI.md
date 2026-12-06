@@ -1,6 +1,6 @@
 # Command-line tools
 
-`clipleaf-copy` and `clipleaf-paste` work on their own, with or without the history daemon.
+`clipleaf-copy` and `clipleaf-paste` work on their own: they don't need the history service (`clipleafd`) or the popup, and work the same when those run.
 
 ## `clipleaf-copy [options] [<text>...]`
 

@@ -1,6 +1,6 @@
 # clipleaf IPC protocol, version 1
 
-How clients talk to the history daemon `clipleafd`.
+How clients talk to the history service `clipleafd`, the background program that records copies and keeps the history.
 The reference implementation is the `clipleaf-ipc` crate: frame layout in
 [`src/protocol/header.rs`](src/protocol/header.rs), message bodies in
 [`src/protocol/v1/models.rs`](src/protocol/v1/models.rs) and
