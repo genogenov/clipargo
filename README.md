@@ -1,7 +1,7 @@
 # clipleaf
 
 **The ultimate clipboard manager for Linux on Wayland.**<br>
-Up and running in minutes, with a look and behavior you can tailor to fit your needs perfectly.
+Blazing fast and light. Up and running in minutes. Works with zero configuration, yet lets you customize its look and behavior in depth.
 
 [![CI](https://github.com/genogenov/clipleaf/actions/workflows/ci.yml/badge.svg)](https://github.com/genogenov/clipleaf/actions/workflows/ci.yml)
 [![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-blue)](#license)
