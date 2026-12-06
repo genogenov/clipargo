@@ -1,45 +1,69 @@
 #!/usr/bin/env bash
-# Times clipleaf and wl-clipboard with hyperfine and prints a markdown table of medians and memory use.
+# Times clipleaf's copy and paste with hyperfine and prints a markdown table of medians and memory use,
+# then measures its history service and popup.
 set -uo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: bench/bench.sh [--compositor sway|host] [--runs N]
+Usage: bench/bench.sh [--compositor sway|host] [--runs N] [--idle-secs N] [--shows N] [--skip-gui]
 
-Times copy and paste of clipleaf and wl-clipboard with hyperfine, measures
-their memory and prints a markdown table of the medians. Every row is the same
-behavior in both tools: copies offer the same five text types without type
-detection (wl-copy gets -t text/plain for stdin), and each paste reads from the
-same tool's copy.
+1. Times clipleaf-copy and clipleaf-paste with hyperfine, measures their memory
+   and prints a markdown table of the medians. Each paste reads from a
+   clipleaf-copy of the same data.
+2. With the private sway only: starts clipleafd and the popup in a fresh sway and
+   measures a 100 MiB paste from the history, how long the popup takes to open,
+   the memory of both, and how often the idle history service wakes up.
 For stable numbers pin it to fast cores, e.g. `taskset -c 0-15 bench/bench.sh`.
 
   --compositor sway   a private headless sway (default; needs sway 1.11+)
-  --compositor host   the running compositor. This overwrites the clipboard, and a
+  --compositor host   the running compositor, part 1 only. This overwrites the clipboard, and a
                       clipboard manager, if any, records every benchmark copy in its history
   --runs N            runs per case up to 1 MiB (default 100); 100 MiB cases use N/5, at least 5
+  --idle-secs N       how long the idle history service is watched (default 30)
+  --shows N           how many times the popup is opened (default 20)
+  --skip-gui          skip the popup (it needs the GTK 4 and gtk4-layer-shell development files to build)
 EOF
 }
 
 compositor=sway
 runs=100
+idle_secs=30
+shows=20
+skip_gui=false
 while (($#)); do
   case $1 in
     --compositor) compositor=${2:-}; shift 2 ;;
     --runs) runs=${2:-}; shift 2 ;;
+    --idle-secs) idle_secs=${2:-}; shift 2 ;;
+    --shows) shows=${2:-}; shift 2 ;;
+    --skip-gui) skip_gui=true; shift ;;
     -h | --help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
   esac
 done
 [[ $compositor == sway || $compositor == host ]] || { usage >&2; exit 2; }
-[[ $runs =~ ^[0-9]+$ ]] && ((runs > 0)) || { usage >&2; exit 2; }
+for n in "$runs" "$idle_secs" "$shows"; do [[ $n =~ ^[0-9]+$ ]] && ((n > 0)) || { usage >&2; exit 2; }; done
 big_runs=$((runs / 5 > 5 ? runs / 5 : 5))
 
-for tool in hyperfine wl-copy wl-paste cargo; do
-  command -v "$tool" >/dev/null || { echo "$tool is required but not installed" >&2; exit 1; }
+# hint <tool>: what to install for it
+hint() {
+  case $1 in
+    hyperfine) echo "hyperfine (Arch, Debian/Ubuntu, Fedora: hyperfine)" ;;
+    cargo) echo "a Rust toolchain: https://rustup.rs (or Arch: rust, Debian/Ubuntu, Fedora: cargo)" ;;
+    time) echo "GNU time (Arch, Debian/Ubuntu, Fedora: time)" ;;
+    pgrep | pkill) echo "procps (Arch, Fedora: procps-ng, Debian/Ubuntu: procps)" ;;
+    sway) echo "sway 1.11+ (Arch, Debian/Ubuntu, Fedora: sway), or run with --compositor host" ;;
+  esac
+}
+missing=()
+for tool in hyperfine cargo pgrep pkill; do
+  command -v "$tool" > /dev/null || missing+=("$tool")
 done
-gnu_time=$(type -P time) || { echo "GNU time is required but not installed" >&2; exit 1; }
-if [[ $compositor == sway ]] && ! command -v sway >/dev/null; then
-  echo "sway is not installed: install sway 1.11+ to benchmark in a private headless compositor, or use --compositor host" >&2
+gnu_time=$(type -P time) || missing+=(time)
+[[ $compositor == host ]] || command -v sway > /dev/null || missing+=(sway)
+if ((${#missing[@]})); then
+  echo "Missing tools, install them and run again:" >&2
+  for tool in "${missing[@]}"; do echo "  $tool: $(hint "$tool")" >&2; done
   exit 1
 fi
 
@@ -47,29 +71,45 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cargo build --release --quiet --manifest-path "$root/Cargo.toml" || exit 1
 C=$root/target/release/clipleaf-copy
 P=$root/target/release/clipleaf-paste
+D=$root/target/release/clipleafd
+G=$root/target/release/clipleaf-default-gui
+GC=$root/target/release/clipleaf-default-gui-ctl
+if [[ $compositor == sway ]] && ! $skip_gui; then
+  cargo build --release --quiet --manifest-path "$root/Cargo.toml" -p clipleaf-default-gui || {
+    echo "Building the popup failed: it needs the GTK 4 (4.18+) and gtk4-layer-shell (1.0.4+) development files" >&2
+    echo "(Arch: gtk4 gtk4-layer-shell, Debian/Ubuntu: libgtk-4-dev libgtk4-layer-shell-dev, Fedora: gtk4-devel gtk4-layer-shell-devel)," >&2
+    echo "or run with --skip-gui" >&2
+    exit 1
+  }
+fi
 
 W=$(mktemp -d "${TMPDIR:-/tmp}/clipleaf-bench.XXXXXX")
 compositor_pid=""
+daemon_pid=""
+gui_pid=""
 
+# start_sway <name> [renderer]: a private headless sway with its own runtime dir; renderer empty = wlroots' default
 start_sway() {
-  mkdir -m 700 "$W/run"
+  local name=$1 renderer=${2:-}
+  mkdir -m 700 "$W/$name"
   : > "$W/sway.conf"
-  env -i HOME="$HOME" PATH="$PATH" XDG_RUNTIME_DIR="$W/run" \
-    WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
-    sway -c "$W/sway.conf" > "$W/sway.log" 2>&1 &
+  env -i HOME="$HOME" PATH="$PATH" XDG_RUNTIME_DIR="$W/$name" \
+    WLR_BACKENDS=headless ${renderer:+WLR_RENDERER=$renderer} WLR_LIBINPUT_NO_DEVICES=1 \
+    sway -c "$W/sway.conf" > "$W/$name.log" 2>&1 &
   compositor_pid=$!
   local socket=""
   for _ in $(seq 100); do
-    socket=$(find "$W/run" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | head -1)
+    socket=$(find "$W/$name" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | head -1)
     [[ -n $socket ]] && break
     kill -0 "$compositor_pid" 2>/dev/null || break
     sleep 0.05
   done
-  [[ -n $socket ]] || { echo "sway did not start:" >&2; tail -5 "$W/sway.log" >&2; exit 1; }
-  export XDG_RUNTIME_DIR="$W/run" WAYLAND_DISPLAY="$socket"
+  [[ -n $socket ]] || { echo "sway did not start:" >&2; tail -5 "$W/$name.log" >&2; exit 1; }
+  export XDG_RUNTIME_DIR="$W/$name" WAYLAND_DISPLAY="$socket"
   unset DISPLAY
-  # The socket file appears just before sway listens on it.
-  for _ in $(seq 50); do wl-copy --clear 2>/dev/null && return; sleep 0.05; done
+  # The socket file appears just before sway listens on it. Once it serves clients, a paste from the
+  # empty clipboard answers "No offered MIME types".
+  for _ in $(seq 50); do [[ $("$P" -l 2>&1) == *'No offered MIME types'* ]] && return; sleep 0.05; done
   echo "sway is not answering" >&2
   exit 1
 }
@@ -79,7 +119,11 @@ start_host() {
   echo "warning: overwriting the clipboard; a clipboard manager, if any, will record every benchmark copy" >&2
 }
 
+stop() { [[ -n $1 ]] && kill "$1" 2>/dev/null && wait "$1" 2>/dev/null; }
+
 cleanup() {
+  stop "$gui_pid"
+  stop "$daemon_pid"
   if [[ -n $compositor_pid ]]; then
     kill "$compositor_pid" 2>/dev/null
     wait "$compositor_pid" 2>/dev/null
@@ -89,9 +133,9 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-if [[ $compositor == sway ]]; then start_sway; else start_host; fi
+if [[ $compositor == sway ]]; then start_sway run pixman; else start_host; fi
 
-# Payloads, by size. None ends in a newline, so `wl-paste -n` returns each one unchanged.
+# Payloads, by size.
 words="hello from the clipleaf bench"
 printf '%s 1234567890' "$words" > "$W/40B"
 text_bytes() { head -c "$1" /dev/urandom | base64 -w 0 | head -c "$1"; }
@@ -100,7 +144,6 @@ text_bytes 1024 > "$W/1KiB"
 text_bytes $((1024 * 1024)) > "$W/1MiB"
 { head -c $((100 * 1024 * 1024 - 1)) /dev/urandom; printf x; } > "$W/100MiB"
 sizes=(40B 100B 1KiB 1MiB 100MiB)
-file_sizes=(100B 1KiB 1MiB 100MiB) # pastes to a file; 40 B is covered by /dev/null
 label() { sed -E 's/^([0-9]+)/\1 /' <<< "$1"; } # 1KiB -> "1 KiB"
 runs_for() { if [[ $1 == 100MiB ]]; then echo "$big_runs"; else echo "$runs"; fi; }
 
@@ -118,12 +161,12 @@ median_ms() { awk -F, 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "median" ||
 
 median() { sort -n | awk '{ a[NR] = $1 } END { print a[int((NR + 1) / 2)] }'; }
 
-# owner_kb <tool>: resident memory in KiB of that tool's newest background copy process
+# owner_kb: resident memory in KiB of the newest background clipleaf-copy process
 owner_kb() {
   local pid
   sleep 0.1
-  if [[ $1 == clipleaf ]]; then pid=$(pgrep -n -f "^$C( |$)"); else pid=$(pgrep -n -x wl-copy); fi
-  [[ -n $pid ]] || { echo "no background $1 copy process found" >&2; exit 1; }
+  pid=$(pgrep -n -f "^$C( |$)")
+  [[ -n $pid ]] || { echo "no background clipleaf-copy process found" >&2; exit 1; }
   awk '/^VmRSS:/ { print $2 }' "/proc/$pid/status"
 }
 
@@ -134,48 +177,35 @@ peak_kb() {
   for _ in 1 2 3 4 5; do "$gnu_time" -f %M -o "$W/peak" "$@" > "$out" && cat "$W/peak"; done | median
 }
 
-# measure_copy <id> <tool> <runs> <hyperfine options and command>: also records the background process's memory
+# measure_copy <id> <runs> <hyperfine options and command>: also records the background process's memory
 measure_copy() {
-  local id=$1 tool=$2
-  shift 2
-  measure "$id.$tool" "$@"
-  owner_kb "$tool" > "$W/$id.$tool.mem"
+  measure "$@"
+  owner_kb > "$W/$1.mem"
 }
 
-# The owner keeps serving in the background, so its stderr must not be the terminal: wl-copy reports the compositor exiting.
-own() {
-  if [[ $1 == clipleaf ]]; then "$C" < "$2"; else wl-copy -t text/plain < "$2"; fi 2>> "$W/owner.err"
-}
-
+# check_paste <expected file> <command...>
 check_paste() {
-  "$@" > "$W/out" && cmp -s "$W/out" "$W/$file" ||
-    { echo "wrong paste: $* (owner $tool, $file)" >&2; tail -3 "$W/owner.err" >&2; exit 1; }
+  local expected=$1
+  shift
+  "$@" > "$W/out" && cmp -s "$W/out" "$expected" ||
+    { echo "wrong paste: $* (expected $expected)" >&2; tail -3 "$W/owner.err" >&2; exit 1; }
 }
 
 echo "copy..." >&2
-text="'$words'"
-measure_copy copy-args clipleaf "$runs" --prepare "sleep 0.05" "'$C' $text"
-measure_copy copy-args wl "$runs" --prepare "sleep 0.05" "wl-copy $text"
+measure_copy copy-args "$runs" --prepare "sleep 0.05" "'$C' '$words'"
 for size in "${sizes[@]}"; do
   pause=0.05
   [[ $size == 100MiB ]] && pause=0.1
-  measure_copy "copy-$size" clipleaf "$(runs_for "$size")" --prepare "sleep $pause" --input "$W/$size" "'$C'"
-  measure_copy "copy-$size" wl "$(runs_for "$size")" --prepare "sleep $pause" --input "$W/$size" "wl-copy -t text/plain"
+  measure_copy "copy-$size" "$(runs_for "$size")" --prepare "sleep $pause" --input "$W/$size" "'$C'"
 done
 
 echo "paste..." >&2
-for tool in clipleaf wl; do
-  if [[ $tool == clipleaf ]]; then paste_cmd=("$P" -t text/plain); else paste_cmd=(wl-paste -n -t text/plain); fi
-  quoted="'${paste_cmd[0]}' ${paste_cmd[*]:1}"
-  for file in "${sizes[@]}"; do
-    own "$tool" "$W/$file"
-    check_paste "${paste_cmd[@]}"
-    measure "paste-$file-null.$tool" "$(runs_for "$file")" "$quoted"
-    peak_kb /dev/null "${paste_cmd[@]}" > "$W/paste-$file-null.$tool.mem"
-    [[ " ${file_sizes[*]} " == *" $file "* ]] || continue
-    measure "paste-$file-file.$tool" "$(runs_for "$file")" --output "$W/out" "$quoted"
-    peak_kb "$W/out" "${paste_cmd[@]}" > "$W/paste-$file-file.$tool.mem"
-  done
+for file in "${sizes[@]}"; do
+  # The copy keeps serving in the background, so its stderr must not be the terminal: it reports the compositor exiting.
+  "$C" < "$W/$file" 2>> "$W/owner.err"
+  check_paste "$W/$file" "$P" -t text/plain
+  measure "paste-$file" "$(runs_for "$file")" --output "$W/out" "'$P' -t text/plain"
+  peak_kb "$W/out" "$P" -t text/plain > "$W/paste-$file.mem"
 done
 
 case $compositor in
@@ -185,24 +215,134 @@ esac
 cpu=$(awk -F': ' '/model name/ { print $2; exit }' /proc/cpuinfo)
 
 mem_mib() { awk '{ printf "%.1f", $1 / 1024 }' "$W/$1.mem"; }
-# row <case> <id> <clipleaf command> <wl-clipboard command>
-row() {
-  printf '| %s<br>`%s`<br>`%s` | %s ms | %s ms | %s MiB | %s MiB |\n' "$1" "$3" "$4" \
-    "$(median_ms "$2.clipleaf")" "$(median_ms "$2.wl")" "$(mem_mib "$2.clipleaf")" "$(mem_mib "$2.wl")"
-}
+# row <case> <id> <command>
+row() { printf '| %s<br>`%s` | %s ms | %s MiB |\n' "$1" "$3" "$(median_ms "$2")" "$(mem_mib "$2")"; }
 echo
-echo "| | clipleaf time | wl-clipboard time | clipleaf memory | wl-clipboard memory |"
-echo "| --- | ---: | ---: | ---: | ---: |"
-row "Copy a ${#words} B text argument" copy-args 'clipleaf-copy <text>' 'wl-copy <text>'
+echo "| | Time | Memory |"
+echo "| --- | ---: | ---: |"
+row "Copy a ${#words} B text argument" copy-args 'clipleaf-copy <text>'
 for size in "${sizes[@]}"; do
-  row "Copy $(label "$size") from stdin" "copy-$size" clipleaf-copy 'wl-copy -t text/plain'
+  row "Copy $(label "$size") from stdin" "copy-$size" clipleaf-copy
 done
 for size in "${sizes[@]}"; do
-  row "Paste $(label "$size") to \`/dev/null\`" "paste-$size-null" 'clipleaf-paste -t text/plain' 'wl-paste -n -t text/plain'
-done
-for size in "${file_sizes[@]}"; do
-  row "Paste $(label "$size") to a file" "paste-$size-file" 'clipleaf-paste -t text/plain' 'wl-paste -n -t text/plain'
+  row "Paste $(label "$size") to a file" "paste-$size" 'clipleaf-paste -t text/plain'
 done
 echo
-echo "Median of $runs runs ($big_runs for 100 MiB) with $(hyperfine --version), $where, $(wl-copy --version | head -1), $cpu, Linux $(uname -r)."
-echo "Memory is resident memory: for copies, of the background process that keeps the copy available; for pastes, the median peak of 5 runs (for wl-paste, the larger of wl-paste and the cat it runs)."
+echo "Median of $runs runs ($big_runs for 100 MiB) with $(hyperfine --version), $where, $cpu, Linux $(uname -r)."
+echo "Memory is resident memory: for copies, of the background process that keeps the copy available; for pastes, the median peak of 5 runs."
+
+# 2. The history service (clipleafd) and the popup. They need the private sway.
+if [[ $compositor != sway ]]; then
+  echo
+  echo "The history service and the popup are only measured in the private sway (without --compositor host)."
+  exit 0
+fi
+
+echo >&2
+echo "history service..." >&2
+stop "$compositor_pid"
+compositor_pid=""
+# A fresh sway with wlroots' default renderer, so the popup draws the way it does on a desktop.
+start_sway run2
+mkdir -m 700 "$W/state" "$W/config"
+export XDG_STATE_HOME="$W/state" XDG_CONFIG_HOME="$W/config"
+unset DBUS_SESSION_BUS_ADDRESS
+
+# wait_for <command...>: retries it for up to 5 s
+wait_for() { for _ in $(seq 100); do "$@" && return; sleep 0.05; done; return 1; }
+rss_kb() { awk '/^VmRSS:/ { print $2 }' "/proc/$1/status"; }
+# Private memory: resident memory that isn't a mapped file, so without the shared libraries (GTK, graphics drivers).
+anon_kb() { awk '/^RssAnon:/ { print $2 }' "/proc/$1/status"; }
+kib_mib() { awk -v k="$1" 'BEGIN { printf "%.1f", k / 1024 }'; }
+
+"$D" > "$W/daemon.log" 2>&1 &
+daemon_pid=$!
+wait_for test -S "$XDG_RUNTIME_DIR/clipleaf/daemon.sock" ||
+  { echo "clipleafd did not start:" >&2; tail -5 "$W/daemon.log" >&2; exit 1; }
+
+# A history in use: 100 text entries of about 100 B.
+for i in $(seq 100); do "$C" "entry $i: $(text_bytes 90)" 2>> "$W/owner.err"; sleep 0.02; done
+sleep 1
+
+# Idle: every wakeup of one of its threads is a context switch.
+switches() { cat /proc/"$daemon_pid"/task/*/status | awk '/ctxt_switches:/ { s += $2 } END { print s }'; }
+cpu_ticks() { awk '{ print $14 + $15 }' "/proc/$daemon_pid/stat"; }
+echo "  idle for $idle_secs s" >&2
+s0=$(switches)
+t0=$(cpu_ticks)
+sleep "$idle_secs"
+idle_wakeups=$(($(switches) - s0))
+idle_cpu_ms=$((($(cpu_ticks) - t0) * 1000 / $(getconf CLK_TCK)))
+daemon_rss_100=$(rss_kb "$daemon_pid")
+daemon_anon_100=$(anon_kb "$daemon_pid")
+
+# 100 MiB from the history: copied, stored by clipleafd, then the copy exits and clipleafd takes the clipboard over.
+echo "  100 MiB from the history" >&2
+"$C" < "$W/100MiB" 2>> "$W/owner.err"
+big=$(stat -c %s "$W/100MiB")
+stored() { find "$W/state/clipleaf/payloads" -type f -size "${big}c" 2> /dev/null | grep -q .; }
+wait_for stored || wait_for stored ||
+  { echo "clipleafd did not store the 100 MiB copy:" >&2; tail -5 "$W/daemon.log" >&2; exit 1; }
+sleep 0.5
+pkill -n -f "^$C( |\$)"
+owned() { "$P" -l 2> /dev/null | grep -q '^x-clipleaf/'; }
+wait_for owned || { echo "clipleafd did not take the clipboard over:" >&2; tail -5 "$W/daemon.log" >&2; exit 1; }
+check_paste "$W/100MiB" "$P" -t text/plain
+measure history-100MiB "$big_runs" --output "$W/out" "'$P' -t text/plain"
+daemon_rss_big=$(rss_kb "$daemon_pid")
+daemon_anon_big=$(anon_kb "$daemon_pid")
+
+if ! $skip_gui; then
+  echo "popup..." >&2
+  mkdir "$W/config/clipleaf-default-gui"
+  # Centered: at the pointer it first asks the compositor where the pointer is, and a headless sway has none.
+  printf 'position = "center"\n' > "$W/config/clipleaf-default-gui/config.toml"
+  WAYLAND_DEBUG=1 "$G" > "$W/gui.log" 2> "$W/gui.wl" &
+  gui_pid=$!
+  wait_for test -S "$XDG_RUNTIME_DIR/clipleaf-default-gui/gui.sock" ||
+    { echo "the popup did not start:" >&2; grep -v '^\[' "$W/gui.wl" | tail -5 >&2; exit 1; }
+  sleep 2 # it draws itself once at startup, hidden
+  for _ in $(seq "$shows"); do
+    date -u +%T.%6N >> "$W/shows"
+    "$GC" show
+    sleep 0.5
+    "$GC" hide
+    sleep 0.3
+  done
+  sleep 0.2
+  gui_rss=$(rss_kb "$gui_pid")
+  gui_anon=$(anon_kb "$gui_pid")
+  # Per show: from the command to the first frame the popup hands to the compositor, that is a buffer attached to
+  # a surface and that surface committed, timed by libwayland's WAYLAND_DEBUG log (UTC time of day, microseconds).
+  awk '
+    function secs(s) { split(s, a, ":"); return a[1] * 3600 + a[2] * 60 + a[3] }
+    FNR == NR { start[++n] = secs($1); next }
+    match($0, /-> wl_surface#[0-9]+\.attach\(wl_buffer#/) { split(substr($0, RSTART + 3), p, "."); surface = p[1]; next }
+    surface != "" && index($0, "-> " surface ".commit()") { frame[++m] = secs(substr($1, 2, 15)); surface = "" }
+    END {
+      j = 1
+      for (i = 1; i <= n; i++) {
+        while (j <= m && frame[j] < start[i]) j++
+        if (j <= m) printf "%.2f\n", (frame[j] - start[i]) * 1000
+      }
+    }' "$W/shows" "$W/gui.wl" > "$W/show.ms"
+  [[ $(wc -l < "$W/show.ms") -eq $shows ]] ||
+    { echo "found $(wc -l < "$W/show.ms") of $shows popup frames in the Wayland log ($W/gui.wl)" >&2; exit 1; }
+  show_median=$(median < "$W/show.ms")
+  show_max=$(sort -n "$W/show.ms" | tail -1)
+fi
+
+echo
+echo "| History service and popup | |"
+echo "| --- | ---: |"
+echo "| Paste 100 MiB from the history to a file<br>\`clipleaf-paste -t text/plain\` | $(median_ms history-100MiB) ms |"
+$skip_gui ||
+  echo "| Open the popup: from \`clipleaf-default-gui-ctl show\` to its first frame (median, slowest of $shows) | $show_median ms ($show_max ms) |"
+echo "| Memory of the history service with 100 entries: private (resident) | $(kib_mib "$daemon_anon_100") MiB ($(kib_mib "$daemon_rss_100") MiB) |"
+echo "| Memory of the history service after serving 100 MiB: private (resident) | $(kib_mib "$daemon_anon_big") MiB ($(kib_mib "$daemon_rss_big") MiB) |"
+$skip_gui || echo "| Memory of the popup while hidden: private (resident) | $(kib_mib "$gui_anon") MiB ($(kib_mib "$gui_rss") MiB) |"
+echo "| The idle history service over $idle_secs s: wakeups, CPU time | $idle_wakeups, $idle_cpu_ms ms |"
+echo
+echo "Median of $big_runs runs for the pastes, in a fresh headless $(sway --version | head -1) with its default renderer, $cpu, Linux $(uname -r)."
+$skip_gui || echo "The popup opens centered (a headless sway has no pointer); WAYLAND_DEBUG is on to timestamp its frames."
+echo "Private memory is resident memory that isn't a mapped file; resident memory also counts the shared libraries, which for the popup are GTK and the graphics drivers."
