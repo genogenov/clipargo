@@ -15,6 +15,7 @@ Puts text or any data on the clipboard or the primary (middle-click) selection. 
 | `--temp-dir <dir>` | Where stdin over 128 KiB is kept (default: `$TMPDIR`, then `/tmp`). |
 | `--` | Treat everything after it as text, even if it looks like an option. |
 | `-h`, `--help` | Show help. |
+| `-V`, `--version` | Show the version. |
 
 ## `clipleaf-paste [options]`
 
@@ -27,6 +28,7 @@ Writes the clipboard or the primary selection to stdout.
 | `-l`, `--list-types` | List the offered MIME types instead of pasting. |
 | `-n`, `--no-newline` | Never add a trailing newline. By default one is added only when printing text to a terminal. |
 | `-h`, `--help` | Show help. |
+| `-V`, `--version` | Show the version. |
 
 Without `--type`, `paste` picks the best text type (`text/plain;charset=utf-8` first), then other text such as HTML, then a file list, then an image, and otherwise the first offered type.
 

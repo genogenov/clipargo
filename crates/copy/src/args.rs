@@ -22,6 +22,7 @@ pub struct CopyArgs {
 }
 pub enum Command {
     Help(String),
+    Version,
     Copy(CopyArgs),
 }
 
@@ -44,6 +45,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
                 break;
             }
             b"-h" | b"--help" => return Ok(Command::Help(usage(&program))),
+            b"-V" | b"--version" => return Ok(Command::Version),
             b"-p" | b"--primary" => out.primary = true,
             b"--file" => out.files = true,
             b"--foreground" | b"-f" => out.foreground = true,
@@ -86,6 +88,7 @@ pub(crate) fn usage(program_cmd: &OsString) -> String {
             "    {bold}-f, --foreground{reset}            keep serving in the foreground instead of forking\n",
             "    {bold}--temp-dir {cyan}<dir>{reset}            where input over 128 KiB is kept (default: $TMPDIR or /tmp)\n",
             "    {bold}-h, --help{reset}                  show this help\n",
+            "    {bold}-V, --version{reset}               show the version\n",
         ),
         program = program_cmd.display(),
         bold = bold,
@@ -132,6 +135,7 @@ mod tests {
         match parse(args) {
             Ok(Command::Copy(parsed)) => parsed,
             Ok(Command::Help(_)) => panic!("{args:?} parsed as --help"),
+            Ok(Command::Version) => panic!("{args:?} parsed as --version"),
             Err(err) => panic!("{args:?} failed: {err}"),
         }
     }

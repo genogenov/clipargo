@@ -32,7 +32,6 @@ use crate::{
 };
 
 const SUPPORTED_VERSION: u32 = 1;
-const SERVER_STRING: &str = concat!("clipleafd ", env!("CARGO_PKG_VERSION"));
 const FEATURES: [&str; 1] = ["paste"];
 
 pub struct HandlerV1 {
@@ -89,7 +88,7 @@ impl RequestMessageHandler for HandlerV1 {
         Ok(HelloReply {
             version: SUPPORTED_VERSION,
             features: msg.features.into_iter().filter(|f| FEATURES.contains(&f.as_str())).collect(),
-            daemon: Some(SERVER_STRING.into()),
+            daemon: Some(clipleaf_core::version_line!()),
         })
     }
 

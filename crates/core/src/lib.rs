@@ -8,6 +8,7 @@ mod file_list;
 mod log_writer;
 mod mime;
 mod unix_fd_stream;
+mod version;
 mod wl;
 
 pub use wl::{

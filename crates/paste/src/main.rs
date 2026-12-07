@@ -37,6 +37,10 @@ fn run() -> io::Result<()> {
             let _ = io::stdout().write_all(usage.as_bytes());
             Ok(())
         }
+        Command::Version => {
+            println!("{}", clipleaf_core::version_line!());
+            Ok(())
+        }
         Command::ListTypes { primary } => {
             let mut mgr = init()?;
             if primary && !mgr.supports_primary_selection() {

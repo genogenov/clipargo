@@ -11,6 +11,7 @@ pub enum StartState {
 
 pub enum ArgCommand {
     Help(String),
+    Version,
     Cmd(StartState),
 }
 
@@ -23,6 +24,7 @@ pub fn parse_args(mut args: impl ExactSizeIterator<Item = OsString>) -> Result<A
     if let Some(arg) = args.next() {
         match arg.as_encoded_bytes() {
             b"-h" | b"--help" => return Ok(ArgCommand::Help(usage(&program))),
+            b"-V" | b"--version" => return Ok(ArgCommand::Version),
             b"--show" => return Ok(ArgCommand::Cmd(StartState::Shown)),
             _ => {
                 return Err(usage_error(&program, &format!("unknown option '{}'", arg.display())));
@@ -47,6 +49,7 @@ pub(crate) fn usage(program_cmd: &OsString) -> String {
             "Options:\n",
             "    {bold}--show{reset}                        show GUI(starts if not running)\n",
             "    {bold}-h, --help{reset}                    show this help\n",
+            "    {bold}-V, --version{reset}                 show the version\n",
         ),
         program = program_cmd.display(),
         bold = bold,

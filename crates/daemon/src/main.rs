@@ -441,7 +441,7 @@ impl Daemon {
     }
 }
 
-const USAGE: &str = "usage: clipleafd [--config <path>]";
+const USAGE: &str = "usage: clipleafd [--config <path>] [-h | --help] [-V | --version]";
 
 fn main() -> ExitCode {
     init_logging();
@@ -456,11 +456,15 @@ fn main() -> ExitCode {
     };
     let config_path = match config_path_arg() {
         Ok(path) => path,
-        Err(None) => {
+        Err(ArgsExit::Help) => {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
-        Err(Some(e)) => {
+        Err(ArgsExit::Version) => {
+            println!("{}", clipleaf_core::version_line!());
+            return ExitCode::SUCCESS;
+        }
+        Err(ArgsExit::Usage(e)) => {
             log_error!("{e}\n{USAGE}");
             return ExitCode::from(EXIT_USAGE);
         }
@@ -526,18 +530,25 @@ fn main() -> ExitCode {
     code
 }
 
-/// `--config <path>`; Err(None) for `--help`.
-fn config_path_arg() -> Result<Option<PathBuf>, Option<String>> {
+enum ArgsExit {
+    Help,
+    Version,
+    Usage(String),
+}
+
+/// `--config <path>`.
+fn config_path_arg() -> Result<Option<PathBuf>, ArgsExit> {
     let mut args = env::args_os().skip(1);
     let mut path = None;
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--config") => match args.next() {
                 Some(p) => path = Some(PathBuf::from(p)),
-                None => return Err(Some("--config needs a path".into())),
+                None => return Err(ArgsExit::Usage("--config needs a path".into())),
             },
-            Some("-h" | "--help") => return Err(None),
-            _ => return Err(Some(format!("unknown argument {}", arg.display()))),
+            Some("-h" | "--help") => return Err(ArgsExit::Help),
+            Some("-V" | "--version") => return Err(ArgsExit::Version),
+            _ => return Err(ArgsExit::Usage(format!("unknown argument {}", arg.display()))),
         }
     }
     Ok(path)

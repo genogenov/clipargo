@@ -13,6 +13,7 @@ pub struct PasteArgs {
 }
 pub enum Command {
     Help(String),
+    Version,
     Paste(PasteArgs),
     ListTypes { primary: bool },
 }
@@ -29,6 +30,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
     while let Some(arg) = args.next() {
         match arg.as_encoded_bytes() {
             b"-h" | b"--help" => return Ok(Command::Help(usage(&program))),
+            b"-V" | b"--version" => return Ok(Command::Version),
             b"-p" | b"--primary" => out.primary = true,
             b"-l" | b"--list-types" => {
                 out.list_types = true;
@@ -67,6 +69,7 @@ pub(crate) fn usage(program_cmd: &OsString) -> String {
             "    {bold}-n, --no-newline{reset}                do not append a newline to the pasted content if its text and pasting to terminal\n",
             "    {bold}-l, --list-types{reset}            list available MIME types\n",
             "    {bold}-h, --help{reset}                  show this help\n",
+            "    {bold}-V, --version{reset}               show the version\n",
         ),
         program = program_cmd.display(),
         bold = bold,
@@ -104,6 +107,7 @@ mod tests {
             Ok(Command::Paste(parsed)) => parsed,
             Ok(Command::Help(_)) => panic!("{args:?} parsed as --help"),
             Ok(Command::ListTypes { .. }) => panic!("{args:?} parsed as --list-types"),
+            Ok(Command::Version) => panic!("{args:?} parsed as --version"),
             Err(err) => panic!("{args:?} failed: {err}"),
         }
     }

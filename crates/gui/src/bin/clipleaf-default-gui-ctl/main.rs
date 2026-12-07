@@ -26,6 +26,10 @@ pub fn main() -> ExitCode {
             let _ = io::stdout().write_all(usage.as_bytes());
             return ExitCode::SUCCESS;
         }
+        Ok(ArgCommand::Version) => {
+            println!("{}", clipleaf_core::version_line!());
+            return ExitCode::SUCCESS;
+        }
         Ok(ArgCommand::Cmd(args)) => args,
         Err(e) => {
             log_error!("{e}");

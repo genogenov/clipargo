@@ -38,6 +38,10 @@ fn run() -> io::Result<()> {
             let _ = io::stdout().write_all(usage.as_bytes());
             return Ok(());
         }
+        Command::Version => {
+            println!("{}", clipleaf_core::version_line!());
+            return Ok(());
+        }
         Command::Copy(args) => args,
     };
     if args.files {
