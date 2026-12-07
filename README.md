@@ -237,6 +237,8 @@ Also remove the lines you added to your compositor's config: the key binding, an
 
 ## Requirements
 
+Linux with a Wayland compositor. clipleaf uses Linux kernel features directly.
+
 | Compositor | Clipboard history | Auto-paste |
 | --- | :---: | :---: |
 | Hyprland | ✅ | ✅ |
@@ -304,7 +306,7 @@ Unless you explicitly state otherwise, any contribution intentionally submitted
 for inclusion in the work by you, as defined in the Apache-2.0 license, shall be
 dual licensed as above, without any additional terms or conditions.
 
-Thumbnail encoding uses `jpeg-encoder`, which includes code based on the
-work of the Independent JPEG Group.
+This software is based in part on the work of the Independent JPEG Group:
+thumbnail encoding uses `jpeg-encoder`, which includes IJG-derived code.
 
 Inspired by [wl-clipboard](https://github.com/bugaevc/wl-clipboard).

@@ -6,7 +6,7 @@ clipleaf has two optional config files: one for the history service `clipleafd`,
 
 Run it once per session. It records every copy, keeps the last 100 entries (pinned ones don't count) in `$XDG_STATE_HOME/clipleaf`, and puts the latest entry back on the clipboard when the app you copied from exits or clears it, and at startup if the clipboard is empty. Only one instance runs per user: a second one exits with code 69.
 
-Start it with the session, either from systemd or from your compositor:
+Start it with the session, either from systemd or from your compositor (on distros without systemd, such as Alpine, Chimera or Void, use your compositor's line):
 
 | | |
 | --- | --- |

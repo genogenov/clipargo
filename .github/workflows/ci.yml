@@ -41,6 +41,15 @@ jobs:
       - run: rustup toolchain install 1.93 --profile minimal
       - run: cargo +1.93 check --locked --workspace --exclude clipleaf-default-gui --all-targets
 
+  # Alpine, Chimera and Void (musl) run the same code: run the tests there too, not only clippy.
+  musl-test:
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install stable --profile minimal -t x86_64-unknown-linux-musl && rustup default stable
+      - run: cargo test --locked --target x86_64-unknown-linux-musl --workspace --exclude clipleaf-default-gui
+
   cross-check:
     timeout-minutes: 15
     runs-on: ubuntu-24.04

@@ -243,7 +243,9 @@ not look up an entry: to paste an entry, `Restore` it first, then send `Paste`.
 - `layout`, `caps_lock`, `num_lock`: the keyboard state the user types in, as the client's
   own keyboard sees it (layout index = xkb group). The daemon sends them with the keys, so
   the app stays in the user's layout and lock state afterwards. A client that can't know them
-  leaves them out (layout 0, no locks).
+  leaves them out (layout 0, no locks). Then the focused app, and on some compositors the whole
+  seat, switches to the first layout with Caps Lock and NumLock off until the user's next key
+  press, so clients that can read the keyboard state should send it.
 - `shortcut`: the keys to send. With `nil`, the daemon picks them from the focused app:
   `ctrl_shift_v` for terminals and `ctrl_v` for other apps. When the compositor doesn't say
   which app has focus (or not within 100 ms), the daemon's `paste.unknown_app` setting decides:
