@@ -10,11 +10,13 @@
   - WebP thumbnails
   - Restore to the primary selection, and a status request, over the IPC protocol
   - Benchmarks: the time from a copy until it is recorded
+  - Consider an xkb keymap parser, so auto-paste finds the V key in any layout and Dvorak, bépo or Workman need no `paste.v_keycode`
 - Popup `clipleaf-default-gui`
   - The history limit and the history service's state in the popup
   - Restart into a changed `config.toml` on its own
   - Live reload of `style.css`
   - Large preview of the original image
+  - Auto-paste on COSMIC without `paste.delay_ms`: send the paste once the popup has really lost the keyboard
 - TUI
   - Runs in any terminal, started from a keybinding; the user's window rules decide whether it floats
   - Search, pin, delete and restore entries, then paste into the focused app (Ctrl+Shift+V in terminals)
