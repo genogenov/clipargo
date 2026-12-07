@@ -18,6 +18,7 @@ use xxhash_rust::xxh3::xxh3_64;
 use crate::{
     config::{NumLockMask, UnknownAppPasteKeys},
     ipc::message_handler::ReplyWaitHandle,
+    keymap_util,
 };
 
 pub const PASTE_TIMEOUT: Duration = Duration::from_millis(500);
@@ -30,12 +31,13 @@ const MOD_LOCK: u32 = 1 << 1;
 const MOD_CONTROL: u32 = 1 << 2;
 // "Mod2", where every xkeyboard-config keymap puts NumLock.
 const MOD_NUM_LOCK_DEFAULT: u32 = 1 << 4;
-const REAL_MODS: [&[u8]; 8] = [b"Shift", b"Lock", b"Control", b"Mod1", b"Mod2", b"Mod3", b"Mod4", b"Mod5"];
 
 enum Stage {
     SelectionSync { callback_id: u32 },
     // After a reconnect the selection can be ready before the keymap.
     Keymap,
+    // paste.delay_ms: until "PendingPaste::delay_until".
+    Delay,
     FocusedApp { until: Instant },
 }
 
@@ -43,6 +45,7 @@ struct PendingPaste {
     req: Paste,
     reply: ReplyWaitHandle<Paste>,
     stage: Stage,
+    delay_until: Instant,
     deadline: Instant,
 }
 
@@ -53,6 +56,8 @@ struct Keymap {
     size: u32,
     hash: u64,
     num_lock_mask: u32,
+    ctrl_key: Option<u32>,
+    shift_key: Option<u32>,
 }
 
 struct Unavailable {
@@ -67,7 +72,13 @@ pub struct PasteSettings {
     pub unknown_app: UnknownAppPasteKeys,
     /// The evdev code of the V key position.
     pub v_keycode: u32,
+    /// The evdev codes of the Ctrl and Shift keys. None: found in the keymap.
+    pub ctrl_keycode: Option<u32>,
+    pub shift_keycode: Option<u32>,
     pub num_lock_mask: NumLockMask,
+    /// Waited after the request before looking for the focused app, for compositors that give the focus back
+    /// to the app late (COSMIC up to 150 ms after the popup closes).
+    pub delay: Duration,
 }
 
 pub struct PasteEngine {
@@ -116,6 +127,7 @@ impl PasteEngine {
     pub fn next_deadline(&self) -> Option<Instant> {
         self.pending.as_ref().map(|p| match p.stage {
             Stage::FocusedApp { until } => until.min(p.deadline),
+            Stage::Delay => p.delay_until.min(p.deadline),
             Stage::SelectionSync { .. } | Stage::Keymap => p.deadline,
         })
     }
@@ -144,11 +156,13 @@ impl PasteEngine {
         // The selection is set on the other connection: its sync makes sure it is set before the keys arrive.
         match data_session.schedule_sync() {
             Ok(callback_id) => {
+                let now = Instant::now();
                 self.pending = Some(PendingPaste {
                     req,
                     reply,
                     stage: Stage::SelectionSync { callback_id },
-                    deadline: Instant::now() + PASTE_TIMEOUT,
+                    delay_until: now + self.settings.delay,
+                    deadline: now + self.settings.delay + PASTE_TIMEOUT,
                 })
             }
             Err(e) => {
@@ -167,6 +181,17 @@ impl PasteEngine {
         }
         if self.keymap.is_none() {
             pending.stage = Stage::Keymap;
+            return;
+        }
+        self.wait_for_delay();
+    }
+
+    fn wait_for_delay(&mut self) {
+        let Some(pending) = &mut self.pending else {
+            return;
+        };
+        if Instant::now() < pending.delay_until {
+            pending.stage = Stage::Delay;
             return;
         }
         self.find_focused_app();
@@ -195,6 +220,8 @@ impl PasteEngine {
             if let Some(pending) = self.pending.take() {
                 reply_unavailable(pending.reply, "the compositor did not answer".into());
             }
+        } else if matches!(pending.stage, Stage::Delay) && now >= pending.delay_until {
+            self.find_focused_app();
         } else if matches!(pending.stage, Stage::FocusedApp { until } if now >= until) {
             log_debug!("No focused app reported in {FOCUS_WAIT:?}, pasting anyway");
             self.end_focus_query();
@@ -246,21 +273,26 @@ impl PasteEngine {
         if self.keymap.as_ref().is_some_and(|k| k.hash == hash) {
             return;
         }
+        let found = keymap_util::scan(&text);
         let num_lock_mask = match self.settings.num_lock_mask {
-            NumLockMask::Auto => num_lock_mask(&text).unwrap_or(MOD_NUM_LOCK_DEFAULT),
+            NumLockMask::Auto => found.num_lock_mask.unwrap_or(MOD_NUM_LOCK_DEFAULT),
             NumLockMask::Mod1 => 1 << 3,
             NumLockMask::Mod2 => 1 << 4,
             NumLockMask::Mod3 => 1 << 5,
             NumLockMask::Mod4 => 1 << 6,
             NumLockMask::Mod5 => 1 << 7,
         };
-        log_debug!("New keymap of {size} bytes, NumLock mask {num_lock_mask:#x}");
+        let ctrl_key = self.settings.ctrl_keycode.or(found.ctrl_key);
+        let shift_key = self.settings.shift_keycode.or(found.shift_key);
+        log_debug!("New keymap of {size} bytes, NumLock mask {num_lock_mask:#x}, Ctrl key {ctrl_key:?}, Shift key {shift_key:?}");
         self.keymap = Some(Keymap {
             format,
             fd: file.into(),
             size,
             hash,
             num_lock_mask,
+            ctrl_key,
+            shift_key,
         });
         // The first one goes up at once, so the first paste doesn't pay for creating the virtual keyboard.
         if self.uploaded_hash.is_none()
@@ -269,7 +301,7 @@ impl PasteEngine {
             return self.disable("keymap upload failed", e);
         }
         if matches!(self.pending, Some(PendingPaste { stage: Stage::Keymap, .. })) {
-            self.find_focused_app();
+            self.wait_for_delay();
         }
     }
 
@@ -307,38 +339,43 @@ impl PasteEngine {
         let Some(shortcut) = shortcut else {
             return reply_unavailable(pending.reply, "the focused app is unknown and paste.unknown_app is \"none\"".into());
         };
-        let depressed = match shortcut {
-            Shortcut::CtrlV => MOD_CONTROL,
-            Shortcut::CtrlShiftV => MOD_CONTROL | MOD_SHIFT,
-        };
         let locked = if pending.req.caps_lock { MOD_LOCK } else { 0 } | if pending.req.num_lock { keymap.num_lock_mask } else { 0 };
         let group = pending.req.layout.unwrap_or(0);
-        // Modifiers only, no Ctrl or Shift key events: apps read the modifier state.
-        let steps = [
-            KeyStep::Modifiers {
-                depressed,
-                latched: 0,
-                locked,
-                group,
-            },
-            KeyStep::Key {
-                key: self.settings.v_keycode,
-                state: KeyState::Pressed,
-            },
-            KeyStep::Key {
-                key: self.settings.v_keycode,
-                state: KeyState::Released,
-            },
-            KeyStep::Modifiers {
-                depressed: 0,
-                latched: 0,
-                locked,
-                group,
-            },
-        ];
+        let v = self.settings.v_keycode;
+        let press = |key| KeyStep::Key {
+            key,
+            state: KeyState::Pressed,
+        };
+        let release = |key| KeyStep::Key {
+            key,
+            state: KeyState::Released,
+        };
+        let modifiers = |depressed| KeyStep::Modifiers {
+            depressed,
+            latched: 0,
+            locked,
+            group,
+        };
+        // Ctrl and Shift are pressed around V like on a real keyboard: some compositors (COSMIC 1.12) clear the
+        // modifiers only on a key release. Without those keys in the keymap, the modifiers alone, which the others go by.
+        let steps: &[KeyStep] = match (shortcut, keymap.ctrl_key, keymap.shift_key) {
+            (Shortcut::CtrlV, Some(ctrl), _) => &[press(ctrl), modifiers(MOD_CONTROL), press(v), release(v), release(ctrl), modifiers(0)],
+            (Shortcut::CtrlShiftV, Some(ctrl), Some(shift)) => &[
+                press(ctrl),
+                press(shift),
+                modifiers(MOD_CONTROL | MOD_SHIFT),
+                press(v),
+                release(v),
+                release(shift),
+                release(ctrl),
+                modifiers(0),
+            ],
+            (Shortcut::CtrlV, ..) => &[modifiers(MOD_CONTROL), press(v), release(v), modifiers(0)],
+            (Shortcut::CtrlShiftV, ..) => &[modifiers(MOD_CONTROL | MOD_SHIFT), press(v), release(v), modifiers(0)],
+        };
         let typed = self.upload_keymap_if_changed().and_then(|()| {
             let session = self.session.as_mut().ok_or_else(|| io::Error::other("input connection is gone"))?;
-            session.type_keys(&steps)?;
+            session.type_keys(steps)?;
             session.flush().map(|_| ())
         });
         if let Err(e) = typed {
@@ -388,26 +425,4 @@ fn reply_unavailable(reply: ReplyWaitHandle<Paste>, message: String) {
     })) {
         log_error!("Failed to send the paste reply: {e}");
     }
-}
-
-// Finds the real modifier NumLock is mapped to, from "modifier_map Mod2 { <NMLK> };" or "{ Num_Lock }".
-fn num_lock_mask(keymap: &[u8]) -> Option<u32> {
-    const TAG: &[u8] = b"modifier_map";
-    let mut rest = keymap;
-    while let Some(start) = rest.windows(TAG.len()).position(|w| w == TAG) {
-        rest = &rest[start + TAG.len()..];
-        let open = rest.iter().position(|&b| b == b'{')?;
-        let close = open + rest[open..].iter().position(|&b| b == b'}')?;
-        let name = rest[..open].trim_ascii();
-        let keys = &rest[open + 1..close];
-        let has_num_lock = keys
-            .split(|&b| b == b',')
-            .map(<[u8]>::trim_ascii)
-            .any(|k| k == b"<NMLK>" || k == b"Num_Lock");
-        if has_num_lock && let Some(index) = REAL_MODS.iter().position(|m| m.eq_ignore_ascii_case(name)) {
-            return Some(1 << index);
-        }
-        rest = &rest[close..];
-    }
-    None
 }

@@ -5,6 +5,7 @@ mod image;
 mod index;
 mod ipc;
 mod jobs;
+mod keymap_util;
 mod offer;
 mod paste_engine;
 mod sd_notify;
@@ -172,7 +173,10 @@ impl Daemon {
             terminals: config.paste.all_terminals(),
             unknown_app: config.paste.unknown_app,
             v_keycode: config.paste.v_keycode.get(),
+            ctrl_keycode: config.paste.ctrl_keycode.map(|k| k.get()),
+            shift_keycode: config.paste.shift_keycode.map(|k| k.get()),
             num_lock_mask: config.paste.num_lock_mask,
+            delay: Duration::from_millis(config.paste.delay_ms.get().into()),
         });
         let jobs = JobList::new()?;
         let payloads_dir = store.payloads_dir();

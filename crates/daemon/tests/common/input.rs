@@ -209,12 +209,13 @@ impl InputPeer {
         self.peer.send(&[wire::msg(manager, TOPLEVEL_FINISHED, &[]), delete_id(manager)].concat());
     }
 
-    /// Reads requests until the four of a paste arrive on the virtual keyboard: what reached the
+    /// Reads requests until a whole paste arrived on the virtual keyboard: what reached the
     /// virtual keyboard (keymap uploads too), and the other requests read on the way.
     pub fn expect_paste(&mut self) -> (Vec<Typed>, Vec<Request>) {
         let vkbd = self.vkbd.expect("no virtual keyboard");
         let (mut typed, mut other) = (Vec::new(), Vec::new());
-        while typed.iter().filter(|t| !matches!(t, Typed::Keymap(_))).count() < 4 {
+        // A paste ends with its second modifiers event, after the key releases.
+        while typed.iter().filter(|t| matches!(t, Typed::Modifiers { .. })).count() < 2 {
             let request = self.next("the paste keys");
             match (request.object_id == vkbd, request.opcode) {
                 (true, VKBD_KEYMAP) => {

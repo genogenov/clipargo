@@ -67,7 +67,10 @@ impl Default for Paste {
             extra_terminals: Vec::new(),
             unknown_app: UnknownAppPasteKeys::CtrlV,
             v_keycode: Bounded::new(47),
+            ctrl_keycode: None,
+            shift_keycode: None,
             num_lock_mask: NumLockMask::Auto,
+            delay_ms: Bounded::new(0),
         }
     }
 }

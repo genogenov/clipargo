@@ -74,13 +74,11 @@ clipleaf is a set of small programs:
 <details>
 <summary><b>1. systemd</b></summary>
 
-For a compositor that starts `graphical-session.target`: Hyprland, KDE Plasma, niri with `niri-session`, sway with sway-systemd or uwsm:
+For a compositor that starts `graphical-session.target`, such as Hyprland, KDE Plasma, COSMIC, niri with `niri-session` or sway with uwsm ([others](docs/CONFIGURATION.md#clipleafd-history-service)):
 
 ```sh
 systemctl --user enable --now clipleafd
 ```
-
-If you start sway directly, without uwsm or sway-systemd, `graphical-session.target` never starts and neither does the service: use option 2.
 
 </details>
 
@@ -127,7 +125,9 @@ More details in [Configuration](docs/CONFIGURATION.md#clipleafd-history-service)
 | --- | --- |
 | Hyprland | `bind = SUPER, V, exec, clipleaf-default-gui-ctl toggle` |
 | sway | `bindsym --no-warn $mod+v exec clipleaf-default-gui-ctl toggle` (`--no-warn`: sway's default config binds $mod+v too) |
-| niri | `Mod+V { spawn "clipleaf-default-gui-ctl" "toggle"; }` (in the `binds` block) |
+| niri | `Mod+V { spawn "clipleaf-default-gui-ctl" "toggle"; }` in `binds`, replacing niri's default `Mod+V` line |
+
+Other compositors: see [Configuration](docs/CONFIGURATION.md#clipleaf-default-gui-popup).
 
 That's it: copy something, press the key, pick an entry. In the popup:
 
@@ -213,11 +213,12 @@ sudo install -Dm644 -t /usr/local/lib/systemd/user dist/systemd/clipleafd.servic
 <details>
 <summary><b>Update or uninstall</b></summary>
 
-To update, pull, then build and install again as above, and restart both programs:
+To update, go to the `clipleaf` folder you cloned, pull, then build and install again as above, and restart both programs:
 
 ```sh
 git pull
 # the cargo build and the two sudo install lines from step 2
+systemctl --user daemon-reload
 systemctl --user restart clipleafd   # or restart it the way you started it
 clipleaf-default-gui-ctl quit        # the popup starts again on the next key press
 ```
@@ -230,7 +231,7 @@ clipleaf-default-gui-ctl quit
 sudo rm /usr/local/bin/{clipleafd,clipleaf-copy,clipleaf-paste,clipleaf-default-gui,clipleaf-default-gui-ctl} /usr/local/lib/systemd/user/clipleafd.service
 ```
 
-This keeps your history (`~/.local/state/clipleaf`) and settings (`~/.config/clipleaf`): delete those folders too to remove everything.
+Also remove the lines you added to your compositor's config: the key binding, and any `clipleafd` or `clipleaf-default-gui` autostart lines. This keeps your history (`~/.local/state/clipleaf`) and settings (`~/.config/clipleaf`): delete those folders too to remove everything.
 
 </details>
 
@@ -244,7 +245,7 @@ This keeps your history (`~/.local/state/clipleaf`) and settings (`~/.config/cli
 | river | ✅ | ✅ |
 | Wayfire | ✅ | ✅ |
 | labwc | ✅ | ✅ |
-| COSMIC | ✅ | ⚠️ everywhere except terminals ([why](docs/CONFIGURATION.md#auto-paste)) |
+| COSMIC | ✅ | ⚠️ **Only with the manual setting `paste.delay_ms = 200`** ([why](docs/CONFIGURATION.md#auto-paste)) |
 | KDE Plasma | ✅ | ❌ picks go on the clipboard, paste them yourself |
 | GNOME | ❌ | ❌ |
 

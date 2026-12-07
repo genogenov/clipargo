@@ -14,7 +14,7 @@ use std::{
         linux::net::SocketAddrExt,
         unix::net::{SocketAddr, UnixDatagram},
     },
-    path::{Path, PathBuf},
+    path::Path,
     time::Duration,
 };
 
@@ -64,14 +64,6 @@ fn texts(entries: &[EntrySummary]) -> Vec<String> {
         .iter()
         .map(|e| String::from_utf8_lossy(&e.types[0].preview).into_owned())
         .collect()
-}
-
-/// A config file in a dir of its own, removed with the state dir's.
-fn config_file(state: &StateDir, name: &str, text: &str) -> PathBuf {
-    let path = state.root().join("config").join(name).join("clipleaf/config.toml");
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(&path, text).unwrap();
-    path
 }
 
 /// The `<dir>` a config file at `<dir>/clipleaf/config.toml` is looked up in.
@@ -285,6 +277,8 @@ fn an_invalid_config_exits_with_78_and_names_the_line() {
         ("[paste]\nunknown_app = \"alt+v\"\n", "alt+v"),
         ("[storage]\ninline_max_bytes = 9000\n", "inline_max_bytes"),
         ("[storage]\ninline_max_bytes = 512\n", "inline_max_bytes"),
+        ("[paste]\ndelay_ms = 1001\n", "delay_ms"),
+        ("[paste]\nctrl_keycode = 0\n", "ctrl_keycode"),
         ("[history\n", "history"),
     ];
     for (i, (text, named)) in cases.iter().enumerate() {

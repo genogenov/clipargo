@@ -2,9 +2,10 @@
 //! keyboard of its own, on a second Wayland connection the test plays (`common::input`).
 //!
 //! A paste waits for a sync on the clipboard connection (the selection is set), asks the
-//! foreign-toplevel manager which app is activated (waiting a little when none is), then sends
-//! modifiers, V down, V up, modifiers, with the client's layout and locks. The keymap is the
-//! compositor's own, forwarded unchanged. Whatever goes wrong on the input connection, the
+//! foreign-toplevel manager which app is activated (waiting a little when none is), then types like
+//! a keyboard: Ctrl (and Shift) down, modifiers, V down, V up, Shift and Ctrl up, modifiers, with the
+//! client's layout and locks. Ctrl and Shift are the keys the keymap maps them to; without them, only
+//! the modifiers. The keymap is the compositor's own, forwarded unchanged. Whatever goes wrong on the input connection, the
 //! answer is `unavailable` and the clipboard side keeps working.
 
 mod common;
@@ -29,6 +30,13 @@ use common::{
 };
 
 const KEYMAP: &[u8] = b"xkb_keymap { xkb_symbols { modifier_map Mod3 { <NMLK> }; }; };\0";
+/// The shape libxkbcommon serializes: keycodes first, the modifier maps at the end.
+const KEYMAP_WITH_KEYS: &[u8] = b"xkb_keymap {\n\txkb_keycodes \"evdev\" {\n\t\tminimum = 8;\n\t\t<CAPS> = 66;\n\t\t<LCTL> = 37;\n\t\t<LFSH> = 50;\n\t\t<RCTL> = 105;\n\t\talias <LCTX> = <LCTL>;\n\t};\n\txkb_symbols {\n\t\tkey <LCTL> {\t[ Control_L ] };\n\t\tmodifier_map Shift { <LFSH> };\n\t\tmodifier_map Control { <LCTL>, <RCTL> };\n\t};\n};\0";
+/// ctrl:swapcaps: Ctrl is the Caps Lock key.
+const KEYMAP_SWAPCAPS: &[u8] = b"xkb_keymap { xkb_keycodes { <CAPS> = 66; <LCTL> = 37; <LFSH> = 50; }; xkb_symbols { modifier_map Shift { <LFSH> }; modifier_map Control { <CAPS>, <RCTL> }; }; };\0";
+const CTRL_KEY: u32 = 29;
+const SHIFT_KEY: u32 = 42;
+const CAPS_KEY: u32 = 58;
 const QUIET: Duration = Duration::from_millis(100);
 const V: u32 = 47;
 const SHIFT: u32 = 1;
@@ -74,11 +82,34 @@ fn keys(depressed: u32, locked: u32, group: u32) -> Vec<Typed> {
     ]
 }
 
+/// `keys`, with the `held` keys (Ctrl, then Shift) pressed before and released after.
+fn keys_around(held: &[u32], depressed: u32, locked: u32, group: u32) -> Vec<Typed> {
+    let mut only = keys(depressed, locked, group);
+    let last = only.pop().unwrap();
+    let key = |key, pressed| Typed::Key { key, pressed };
+    held.iter()
+        .map(|&k| key(k, true))
+        .chain(only)
+        .chain(held.iter().rev().map(|&k| key(k, false)))
+        .chain([last])
+        .collect()
+}
+
 fn start() -> (Daemon, InputPeer) {
     let daemon = Daemon::start();
     let mut input = daemon.accept_input();
     input.ready(KEYMAP);
     (daemon, input)
+}
+
+/// `start`, with a config file and the compositor's keymap `keymap`. The state dir lives as long as the daemon.
+fn start_configured(config: &str, keymap: &[u8]) -> (StateDir, Daemon, InputPeer) {
+    let state = StateDir::new();
+    let file = config_file(&state, "paste", config);
+    let daemon = Daemon::start_launched_in(&state, &Launch::config(&file));
+    let mut input = daemon.accept_input();
+    input.ready(keymap);
+    (state, daemon, input)
 }
 
 /// One full paste into the toplevels `windows`: its keys, the other input requests, the reply.
@@ -305,4 +336,73 @@ fn a_malformed_event_ends_only_the_input_connection() {
     let reason = unavailable(reply.join().unwrap());
     assert!(reason.contains("input connection failed"), "{reason}");
     daemon.copy_new(&[(UTF8, b"still recorded")]);
+}
+
+#[test]
+fn ctrl_and_shift_are_pressed_around_v_with_the_keys_the_keymap_maps_them_to() {
+    let daemon = Daemon::start();
+    let mut input = daemon.accept_input();
+    input.ready(KEYMAP_WITH_KEYS);
+    let mut daemon = daemon;
+    let app = [("org.gnome.TextEditor", true)];
+
+    let (typed, _, _) = paste_into(&mut daemon, &mut input, paste(Some(1), true, false, None), &app);
+    assert_eq!(typed, keys_around(&[CTRL_KEY], CONTROL, LOCK, 1));
+    let (typed, _, _) = paste_into(&mut daemon, &mut input, paste(None, false, false, None), &[("kitty", true)]);
+    assert_eq!(typed, keys_around(&[CTRL_KEY, SHIFT_KEY], CONTROL | SHIFT, 0, 0));
+
+    // With Ctrl on Caps Lock the Caps Lock key is pressed, after the new keymap goes up.
+    input.send_keymap(KEYMAP_SWAPCAPS);
+    let (typed, _, _) = paste_into(&mut daemon, &mut input, paste(None, false, false, None), &app);
+    let mut expected = vec![Typed::Keymap(KEYMAP_SWAPCAPS.to_vec())];
+    expected.extend(keys_around(&[CAPS_KEY], CONTROL, 0, 0));
+    assert_eq!(typed, expected);
+}
+
+#[test]
+fn without_all_the_keys_of_the_shortcut_in_the_keymap_only_the_modifiers_are_sent() {
+    // Ctrl is a key name, Shift isn't mapped: Ctrl+V has its key, Ctrl+Shift+V only the modifiers.
+    let ctrl_only = b"xkb_keymap { xkb_keycodes { <LCTL> = 37; }; xkb_symbols { modifier_map Control { <LCTL> }; }; };\0";
+    let daemon = Daemon::start();
+    let mut input = daemon.accept_input();
+    input.ready(ctrl_only);
+    let mut daemon = daemon;
+    let app = [("org.gnome.TextEditor", true)];
+
+    let (typed, _, _) = paste_into(&mut daemon, &mut input, paste(None, false, false, None), &app);
+    assert_eq!(typed, keys_around(&[CTRL_KEY], CONTROL, 0, 0));
+    let (typed, _, _) = paste_into(&mut daemon, &mut input, paste(None, false, false, Some(Shortcut::CtrlShiftV)), &app);
+    assert_eq!(typed, keys(CONTROL | SHIFT, 0, 0));
+
+    // A modifier map given as keysyms names no key.
+    let keysyms = b"xkb_keymap { xkb_keycodes { <LCTL> = 37; }; xkb_symbols { modifier_map Control { Control_L }; }; };\0";
+    input.send_keymap(keysyms);
+    let (typed, _, _) = paste_into(&mut daemon, &mut input, paste(None, false, false, None), &app);
+    let mut expected = vec![Typed::Keymap(keysyms.to_vec())];
+    expected.extend(keys(CONTROL, 0, 0));
+    assert_eq!(typed, expected);
+}
+
+#[test]
+fn the_ctrl_and_shift_keycode_settings_win_over_the_keymap() {
+    let (_state, mut daemon, mut input) = start_configured("[paste]\nctrl_keycode = 97\nshift_keycode = 54\n", KEYMAP_WITH_KEYS);
+    let (typed, _, _) = paste_into(&mut daemon, &mut input, paste(None, false, false, None), &[("kitty", true)]);
+    assert_eq!(typed, keys_around(&[97, 54], CONTROL | SHIFT, 0, 0));
+}
+
+#[test]
+fn the_paste_delay_holds_the_focus_query_and_the_keys_back() {
+    let (_state, mut daemon, mut input) = start_configured("[paste]\ndelay_ms = 300\n", KEYMAP);
+    let started = Instant::now();
+    let reply = send_paste(&mut daemon, paste(None, false, false, None));
+    daemon.answer_sync();
+
+    // Nothing, not even the focus query, before the delay: the query must see the app the focus went back to.
+    assert!(input.quiet(Duration::from_millis(200)));
+    let query = input.answer_focus(&[("org.gnome.TextEditor", true)]);
+    let (typed, _) = input.expect_paste();
+    assert!(started.elapsed() >= Duration::from_millis(300), "{:?}", started.elapsed());
+    assert_eq!(typed, keys(CONTROL, 0, 0));
+    reply.join().unwrap().expect("Paste");
+    input.finish(query.manager);
 }

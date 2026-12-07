@@ -196,6 +196,7 @@ sequenceDiagram
 ```
 
 - **The compositor's own keymap.** The virtual keyboard uploads the keymap the compositor gave the daemon, unchanged, and keeps the user's layout group and Caps Lock and NumLock state. A private keymap made pastes fail in Electron apps such as VS Code; the compositor's own keymap works everywhere tested.
+- **Like a real keyboard.** Ctrl (and Shift) are pressed and released around V, and the modifier state is sent as well: wlroots compositors, Hyprland and niri take it from the state, COSMIC 1.12 clears it only on a key release. The Ctrl and Shift keys are the first ones in the keymap's `modifier_map Control` and `modifier_map Shift` lines, so a layout with Ctrl on Caps Lock gets the right key. Without them only the modifier state is sent.
 - **Terminals** get Ctrl+Shift+V, found by the focused app's `app_id` from `zwlr_foreign_toplevel_manager_v1` (a configurable list). Without that protocol (COSMIC), every app gets the configurable unknown-app shortcut.
 - **On its own connection.** The keyboard runs on a second Wayland connection, so if it fails, only auto-paste turns off and recording continues.
 

@@ -62,9 +62,14 @@ pub struct Paste {
     pub extra_terminals: Vec<String>,
     /// What to type when the compositor doesn't say which app has the focus.
     pub unknown_app: UnknownAppPasteKeys,
-    /// The evdev code of the key in the V position (Dvorak, bépo, Colemak-DH...).
+    /// The evdev code of the key in the V position (Dvorak, bépo, Workman...).
     pub v_keycode: Bounded<1, 0x2ff>,
+    /// The evdev codes of the Ctrl and Shift keys pressed around V. None: the keymap's first one.
+    pub ctrl_keycode: Option<Bounded<1, 0x2ff>>,
+    pub shift_keycode: Option<Bounded<1, 0x2ff>>,
     pub num_lock_mask: NumLockMask,
+    /// Waited before typing, for compositors that give the focus back to the app late (COSMIC).
+    pub delay_ms: Bounded<0, 1000>,
 }
 
 #[derive(Deserialize, Debug, Clone)]

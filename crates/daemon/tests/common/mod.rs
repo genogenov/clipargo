@@ -819,3 +819,11 @@ pub fn read_to_eof(mut pipe: fs::File) -> Vec<u8> {
 pub fn answer(receive: Receive, bytes: &[u8]) {
     fs::File::from(receive.fd).write_all(bytes).unwrap();
 }
+
+/// A config file in a dir of its own, removed with the state dir's.
+pub fn config_file(state: &StateDir, name: &str, text: &str) -> PathBuf {
+    let path = state.root().join("config").join(name).join("clipleaf/config.toml");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, text).unwrap();
+    path
+}
