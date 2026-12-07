@@ -10,11 +10,13 @@ Start it with the session, either from systemd or from your compositor:
 
 | | |
 | --- | --- |
-| systemd | `systemctl --user enable --now clipleafd`. The [service](../dist/systemd/clipleafd.service) comes with the package, or with the [source install](../README.md#build-and-install-from-source). It needs a compositor that starts `graphical-session.target` (Hyprland, KDE Plasma, COSMIC, niri with `niri-session`, sway with sway-systemd or uwsm, labwc with `systemctl --user --no-block start labwc-session.target` in its autostart file). sway started directly, without uwsm or sway-systemd, never starts that target: use its `exec` line instead |
+| systemd | `systemctl --user enable --now clipleafd`. The [service](../dist/systemd/clipleafd.service) comes with the package, or with the [source install](../README.md#build-and-install-from-source). It needs a compositor that starts `graphical-session.target` (Hyprland, KDE Plasma, COSMIC, niri with `niri-session`, sway with sway-systemd or uwsm, labwc with `systemctl --user --no-block start labwc-session.target` in its autostart file, Wayfire with uwsm, river with uwsm and `uwsm finalize` in its init). sway, river and Wayfire started directly, without uwsm or sway-systemd, never starts that target: use its `exec` line instead |
 | Hyprland | `exec-once = clipleafd`, or `hl.on("hyprland.start", function() hl.exec_cmd("clipleafd") end)` in a Lua config |
 | sway | `exec clipleafd` (not `exec_always`: every sway reload would start a second instance, which exits at once because one is running) |
 | niri | `spawn-at-startup "clipleafd"` |
 | labwc | `clipleafd &` in `~/.config/labwc/autostart` |
+| river | `riverctl spawn clipleafd` in `~/.config/river/init` |
+| Wayfire | `clipleafd = clipleafd` in the `[autostart]` section of `~/.config/wayfire.ini` |
 
 To stop it: `systemctl --user stop clipleafd` with the unit, otherwise `pkill -x clipleafd`. Both send SIGTERM, which writes and syncs the history before the exit.
 
@@ -74,6 +76,8 @@ A popup that stays running hidden and appears instantly on a keybinding. Bind th
 | sway | `bindsym --no-warn $mod+v exec clipleaf-default-gui-ctl toggle` (sway's default config binds `$mod+v` too) | `exec clipleaf-default-gui` |
 | niri | `Mod+V { spawn "clipleaf-default-gui-ctl" "toggle"; }` in `binds`, replacing niri's default `Mod+V { toggle-window-floating; }` | `spawn-at-startup "clipleaf-default-gui"` |
 | labwc | `<keybind key="W-v"><action name="Execute" command="clipleaf-default-gui-ctl toggle" /></keybind>` in the `<keyboard>` section of `~/.config/labwc/rc.xml` | `clipleaf-default-gui &` in `~/.config/labwc/autostart` |
+| river | `riverctl map normal Super V spawn "clipleaf-default-gui-ctl toggle"` in `~/.config/river/init` | `riverctl spawn clipleaf-default-gui` |
+| Wayfire | `binding_clipleaf = <super> KEY_V` and `command_clipleaf = clipleaf-default-gui-ctl toggle` in the `[command]` section of `~/.config/wayfire.ini` | `clipleaf_gui = clipleaf-default-gui` in `[autostart]` |
 | COSMIC | a custom shortcut in COSMIC Settings, under Keyboard, with the command `clipleaf-default-gui-ctl toggle` | `~/.config/autostart/clipleaf-default-gui.desktop`, below |
 
 The autostart file for COSMIC, or any desktop that runs XDG autostart entries:
@@ -87,7 +91,7 @@ Exec=clipleaf-default-gui
 
 `clipleaf-default-gui-ctl [show|hide|toggle|quit]` (no argument = toggle). Esc or a click outside the popup closes it. Pick an entry with a click, or with the arrow keys and Enter: it goes back on the clipboard, the popup closes, and `clipleafd` pastes it into the app that had focus. The paste button at the bottom turns auto-paste on and off, and remembers it.
 
-Settings go in `config.toml` next to `style.css` (same lookup as `clipleafd`'s, under `clipleaf-default-gui/`). A typo or a bad value doesn't stop the popup: it uses the defaults and shows a warning, with the line and the reason on hover. Settings apply at the next start (`clipleaf-default-gui-ctl quit`). The paste button in the popup changes `auto_paste` at once and saves it to this file:
+Settings go in `config.toml` next to `style.css`: the first of `$XDG_CONFIG_HOME/clipleaf-default-gui/config.toml`, `~/.config/clipleaf-default-gui/config.toml` and `/etc/xdg/clipleaf-default-gui/config.toml` (or the other `$XDG_CONFIG_DIRS`). A typo or a bad value doesn't stop the popup: it uses the defaults and shows a warning, with the line and the reason on hover. Settings apply at the next start (`clipleaf-default-gui-ctl quit`). The paste button in the popup changes `auto_paste` at once and saves it to this file:
 
 ```toml
 auto_paste = true        # also the button in the popup
