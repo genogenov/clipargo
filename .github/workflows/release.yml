@@ -117,8 +117,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: The tag is on main
-        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      # The branch releases come from: the repository variable RELEASE_BRANCH, else main.
+      - name: The tag is on the release branch
+        env:
+          RELEASE_BRANCH: ${{ vars.RELEASE_BRANCH || 'main' }}
+        run: git merge-base --is-ancestor "$GITHUB_SHA" "origin/$RELEASE_BRANCH"
       - uses: actions/download-artifact@v8
         with:
           name: source
