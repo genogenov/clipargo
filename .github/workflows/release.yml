@@ -38,14 +38,14 @@ jobs:
       - name: Source and vendored dependencies
         run: |
           version=${GITHUB_REF_NAME#v}
-          mkdir dist
-          git archive --format=tar.gz --prefix="clipargo-$version/" -o "dist/clipargo-$version.tar.gz" "$GITHUB_REF_NAME"
+          mkdir out
+          git archive --format=tar.gz --prefix="clipargo-$version/" -o "out/clipargo-$version.tar.gz" "$GITHUB_REF_NAME"
           cargo vendor --locked vendor > /dev/null
           tar --sort=name --mtime="@$(git log -1 --format=%ct)" --owner=0 --group=0 --numeric-owner -cf - vendor \
-            | xz -T1 > "dist/clipargo-$version-vendor.tar.xz"
+            | xz -T1 > "out/clipargo-$version-vendor.tar.xz"
       - run: cargo install cargo-about --locked --version "$CARGO_ABOUT_VERSION"
       - name: Third-party licenses
-        run: cargo about generate --workspace --locked about.hbs -o dist/THIRD-PARTY-LICENSES.html
+        run: cargo about generate --workspace --locked about.hbs -o out/THIRD-PARTY-LICENSES.html
       # Here, not in the release job: tools from crates.io never run next to the write token.
       - run: cargo install parse-changelog --locked --version "$PARSE_CHANGELOG_VERSION"
       - name: Release notes from CHANGELOG.md
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: source
-          path: dist/*
+          path: out/*
       - uses: actions/upload-artifact@v7
         with:
           name: notes
@@ -97,13 +97,13 @@ jobs:
           cp target/release/{clipargod,clipargo-copy,clipargo-paste,clipargo-default-gui,clipargo-default-gui-ctl} "$name/"
           cp README.md LICENSE-MIT LICENSE-APACHE source/THIRD-PARTY-LICENSES.html dist/systemd/clipargod.service crates/gui/themes/dark.css "$name/"
           cp docs/*.md "$name/docs/"
-          mkdir dist
+          mkdir out
           tar --sort=name --mtime="@$(git log -1 --format=%ct)" --owner=0 --group=0 --numeric-owner -cf - "$name" \
-            | gzip -n > "dist/$name.tar.gz"
+            | gzip -n > "out/$name.tar.gz"
       - uses: actions/upload-artifact@v7
         with:
           name: binaries-${{ matrix.arch }}
-          path: dist/*
+          path: out/*
 
   release:
     needs: [source, binaries]
@@ -125,24 +125,24 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: source
-          path: dist
+          path: out
       - uses: actions/download-artifact@v8
         with:
           pattern: binaries-*
-          path: dist
+          path: out
           merge-multiple: true
       - uses: actions/download-artifact@v8
         with:
           name: notes
       - name: Checksums
-        run: cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+        run: cd out && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
       - uses: actions/attest-build-provenance@v4
         with:
-          subject-path: dist/*
+          subject-path: out/*
       - name: Draft, upload, publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "clipargo ${GITHUB_REF_NAME#v}" --notes-file notes.md
-          gh release upload "$GITHUB_REF_NAME" dist/*
+          gh release upload "$GITHUB_REF_NAME" out/*
           gh release edit "$GITHUB_REF_NAME" --draft=false
