@@ -1,0 +1,145 @@
+name: Release
+
+# Runs on a pushed tag vX.Y.Z (cargo release tag + push). Builds the release files, attests them,
+# and publishes a GitHub Release whose text is the vX.Y.Z section of CHANGELOG.md.
+# With immutable releases on, a published release can't change: everything is uploaded to a
+# draft first and the draft is published last.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Pinned so a rebuild of the tag gives the same bytes; raise it with each release.
+  RUST_VERSION: "1.100.1"
+  CARGO_ABOUT_VERSION: "0.9.3"
+  PARSE_CHANGELOG_VERSION: "0.6.18"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal && rustup default "$RUST_VERSION"
+      - name: The tag matches the workspace version
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME, workspace version $version"; exit 1
+          fi
+      - name: Source and vendored dependencies
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          mkdir dist
+          git archive --format=tar.gz --prefix="clipargo-$version/" -o "dist/clipargo-$version.tar.gz" "$GITHUB_REF_NAME"
+          cargo vendor --locked vendor > /dev/null
+          tar --sort=name --mtime="@$(git log -1 --format=%ct)" --owner=0 --group=0 --numeric-owner -cf - vendor \
+            | xz -T1 > "dist/clipargo-$version-vendor.tar.xz"
+      - run: cargo install cargo-about --locked --version "$CARGO_ABOUT_VERSION"
+      - name: Third-party licenses
+        run: cargo about generate --workspace --locked about.hbs -o dist/THIRD-PARTY-LICENSES.html
+      # Here, not in the release job: tools from crates.io never run next to the write token.
+      - run: cargo install parse-changelog --locked --version "$PARSE_CHANGELOG_VERSION"
+      - name: Release notes from CHANGELOG.md
+        run: parse-changelog CHANGELOG.md "${GITHUB_REF_NAME#v}" > notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: source
+          path: dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: notes.md
+
+  binaries:
+    needs: source
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, os: ubuntu-24.04 }
+          - { arch: aarch64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    # The oldest GTK the popup supports (4.18), so the binaries run on it and on everything newer.
+    container:
+      image: debian:trixie
+    steps:
+      - name: System packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential pkg-config curl ca-certificates git xz-utils libgtk-4-dev libgtk4-layer-shell-dev
+      - uses: actions/checkout@v5
+      - name: Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUST_VERSION"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Build
+        run: |
+          # Embedded source paths (panic locations) must not depend on the build directory.
+          export RUSTFLAGS="--remap-path-prefix=$PWD=/build --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$(rustc --print sysroot)/lib/rustlib/src/rust=/rustc/src"
+          export CLIPARGO_COMMIT="${GITHUB_SHA::7}"
+          cargo build --release --locked -p clipargod -p clipargo-copy -p clipargo-paste -p clipargo-default-gui
+      - uses: actions/download-artifact@v8
+        with:
+          name: source
+          path: source
+      - name: Package
+        run: |
+          name="clipargo-${GITHUB_REF_NAME#v}-${{ matrix.arch }}-linux"
+          mkdir -p "$name/docs"
+          cp target/release/{clipargod,clipargo-copy,clipargo-paste,clipargo-default-gui,clipargo-default-gui-ctl} "$name/"
+          cp README.md LICENSE-MIT LICENSE-APACHE source/THIRD-PARTY-LICENSES.html dist/systemd/clipargod.service crates/gui/themes/dark.css "$name/"
+          cp docs/*.md "$name/docs/"
+          mkdir dist
+          tar --sort=name --mtime="@$(git log -1 --format=%ct)" --owner=0 --group=0 --numeric-owner -cf - "$name" \
+            | gzip -n > "dist/$name.tar.gz"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: binaries-${{ matrix.arch }}
+          path: dist/*
+
+  release:
+    needs: [source, binaries]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - uses: actions/download-artifact@v8
+        with:
+          name: source
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: binaries-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: notes
+      - name: Checksums
+        run: cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/*
+      - name: Draft, upload, publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "clipargo ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          gh release upload "$GITHUB_REF_NAME" dist/*
+          gh release edit "$GITHUB_REF_NAME" --draft=false
