@@ -17,11 +17,11 @@ use std::{
 
 const DEFAULT_GSK_CACHE_TIMEOUT: &str = "3600";
 
-use clipleaf_core::{
+use clipargo_core::{
     ffi::process_signal::{SIGINT, SIGTERM},
     init_logging, install_panic_logger, log_debug, log_error,
 };
-use clipleaf_default_gui::GuiCommand;
+use clipargo_default_gui::GuiCommand;
 use gtk4::{
     Application, gdk,
     gio::{
@@ -49,7 +49,7 @@ pub fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Ok(ArgCommand::Version) => {
-            println!("{}", clipleaf_core::version_line!());
+            println!("{}", clipargo_core::version_line!());
             return ExitCode::SUCCESS;
         }
         Ok(ArgCommand::Cmd(args)) => args,
@@ -142,7 +142,7 @@ fn build_app(renderer: Option<&str>) -> Application {
 
     gdk::set_allowed_backends("wayland");
     gtk4::Application::builder()
-        .application_id("io.github.genogenov.clipleaf.DefaultGui")
+        .application_id("io.github.genogenov.clipargo.DefaultGui")
         .flags(ApplicationFlags::NON_UNIQUE)
         .build()
 }

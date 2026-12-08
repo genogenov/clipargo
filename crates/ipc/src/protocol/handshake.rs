@@ -20,7 +20,7 @@ pub struct HelloReply {
     pub version: u32,
     #[serde(default, deserialize_with = "bounded_vec::bounded_vec::<_,_,64>")]
     pub features: Vec<String>,
-    /// e.g. "clipleafd 0.1.0", for diagnostics.
+    /// e.g. "clipargod 0.1.0", for diagnostics.
     pub daemon: Option<String>,
 }
 

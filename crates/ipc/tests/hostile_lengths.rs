@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use clipleaf_ipc::protocol::{
+use clipargo_ipc::protocol::{
     codec::decode_body,
     handshake::Hello,
     v1::models::{List, ListReply, Restore},

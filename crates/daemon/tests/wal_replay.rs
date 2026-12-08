@@ -1,4 +1,4 @@
-//! The history survives a restart: what `clipleafd` writes to `wal.log` and `payloads/` is
+//! The history survives a restart: what `clipargod` writes to `wal.log` and `payloads/` is
 //! read back by the next daemon on the same state dir, and damage is cut, skipped or reset as
 //! decided (decisions.md 2026-10-20/21) without a panic. Each "restart" is a SIGKILL, so the
 //! next daemon sees exactly what a crash leaves. What a daemon restored is asked by copying

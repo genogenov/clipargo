@@ -1,4 +1,4 @@
-//! `List` through the real `clipleafd` binary: the history newest first and paged, one summary
+//! `List` through the real `clipargod` binary: the history newest first and paged, one summary
 //! per stored content type in the daemon's order (file lists, the image, the text), with what a
 //! client needs to show each one: its stored bytes as the preview, the file count, the
 //! thumbnail (its JPEG bytes only when asked for), and whether a file copy is a cut. The KDE cut
@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clipleaf_ipc::{
+use clipargo_ipc::{
     client::{Client, error::ClientError},
     protocol::{
         handshake::ErrorCode,

@@ -1,8 +1,8 @@
-use clipleaf_core::{config_paths, log_debug, log_error};
+use clipargo_core::{config_paths, log_debug, log_error};
 use gtk4::gdk;
 
 /// User stylesheet, relative to a config dir.
-const USER_CSS: &str = "clipleaf-default-gui/style.css";
+const USER_CSS: &str = "clipargo-default-gui/style.css";
 
 /// Built-in CSS at APPLICATION priority, then the user's `style.css` (if it exists) at USER priority,
 /// so any user rule wins over ours. Call from `startup` (needs an initialised display).

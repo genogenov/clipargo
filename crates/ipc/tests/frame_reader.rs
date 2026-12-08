@@ -4,7 +4,7 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use clipleaf_ipc::{
+use clipargo_ipc::{
     frame::frame_reader::FrameReader,
     protocol::{
         error::ProtocolError,

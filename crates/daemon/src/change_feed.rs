@@ -6,7 +6,7 @@ use std::sync::{
     mpsc::{self, Receiver, SyncSender},
 };
 
-use clipleaf_core::{ffi::event_fd::EventFd, log_error};
+use clipargo_core::{ffi::event_fd::EventFd, log_error};
 
 use crate::index::Item;
 

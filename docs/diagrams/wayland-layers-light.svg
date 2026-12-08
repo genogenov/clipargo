@@ -1,16 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1010" height="634" viewBox="0 0 1010 634" role="img" aria-label="The layers of clipleaf-core">
+<svg xmlns="http://www.w3.org/2000/svg" width="1010" height="634" viewBox="0 0 1010 634" role="img" aria-label="The layers of clipargo-core">
 <defs>
 <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#818b98"/></marker>
 <marker id="arrow-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#818b98"/></marker>
 </defs>
 <rect x="40.0" y="20" width="217.5" height="44" rx="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.5"/>
-<text x="148.75" y="47.0" font-family="ui-monospace, SFMono-Regular, 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="16" font-weight="600" fill="#1f2328" text-anchor="middle">clipleaf-copy</text>
+<text x="148.75" y="47.0" font-family="ui-monospace, SFMono-Regular, 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="16" font-weight="600" fill="#1f2328" text-anchor="middle">clipargo-copy</text>
 <line x1="148.75" y1="64" x2="148.75" y2="96" stroke="#818b98" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
 <rect x="277.5" y="20" width="217.5" height="44" rx="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.5"/>
-<text x="386.25" y="47.0" font-family="ui-monospace, SFMono-Regular, 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="16" font-weight="600" fill="#1f2328" text-anchor="middle">clipleaf-paste</text>
+<text x="386.25" y="47.0" font-family="ui-monospace, SFMono-Regular, 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="16" font-weight="600" fill="#1f2328" text-anchor="middle">clipargo-paste</text>
 <line x1="386.25" y1="64" x2="386.25" y2="96" stroke="#818b98" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
 <rect x="515.0" y="20" width="217.5" height="44" rx="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.5"/>
-<text x="623.75" y="47.0" font-family="ui-monospace, SFMono-Regular, 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="16" font-weight="600" fill="#1f2328" text-anchor="middle">clipleafd</text>
+<text x="623.75" y="47.0" font-family="ui-monospace, SFMono-Regular, 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="16" font-weight="600" fill="#1f2328" text-anchor="middle">clipargod</text>
 <line x1="623.75" y1="64" x2="623.75" y2="96" stroke="#818b98" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
 <rect x="752.5" y="20" width="217.5" height="44" rx="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.5"/>
 <text x="861.25" y="47.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#1f2328" text-anchor="middle">the popup</text>
@@ -40,7 +40,7 @@
 <text x="60" y="451" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#1f2328" text-anchor="start">Unix socket</text>
 <text x="60" y="471" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">sendmsg and recvmsg with SCM_RIGHTS, hand-written bindings</text>
 <text x="950" y="462" font-family="ui-monospace, SFMono-Regular, 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#59636e" text-anchor="end">unix_fd_stream.rs, ffi/</text>
-<text x="975" y="510" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#59636e" text-anchor="end">clipleaf-core, std only, zero dependencies</text>
+<text x="975" y="510" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#59636e" text-anchor="end">clipargo-core, std only, zero dependencies</text>
 <line x1="505" y1="484" x2="505" y2="544" stroke="#818b98" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
 <rect x="40" y="544" width="930" height="56" rx="10" fill="#ddf4ff" stroke="#0969da" stroke-width="1.5"/>
 <text x="505.0" y="568.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#1f2328" text-anchor="middle">Wayland compositor</text>

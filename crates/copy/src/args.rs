@@ -3,7 +3,7 @@ use std::io::Result;
 use std::os::unix::ffi::OsStrExt;
 use std::{ffi::OsString, path::PathBuf};
 
-use clipleaf_core::{Colors, LOGGER, log_debug, parse_mime};
+use clipargo_core::{Colors, LOGGER, log_debug, parse_mime};
 
 #[derive(Debug, PartialEq)]
 pub enum Input {

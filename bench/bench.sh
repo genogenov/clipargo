@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Times clipleaf's copy and paste with hyperfine and prints a markdown table of medians and memory use,
+# Times clipargo's copy and paste with hyperfine and prints a markdown table of medians and memory use,
 # then measures its history service and popup.
 set -uo pipefail
 
@@ -7,10 +7,10 @@ usage() {
   cat <<'EOF'
 Usage: bench/bench.sh [--compositor sway|host] [--runs N] [--idle-secs N] [--shows N] [--skip-gui]
 
-1. Times clipleaf-copy and clipleaf-paste with hyperfine, measures their memory
+1. Times clipargo-copy and clipargo-paste with hyperfine, measures their memory
    and prints a markdown table of the medians. Each paste reads from a
-   clipleaf-copy of the same data.
-2. With the private sway only: starts clipleafd and the popup in a fresh sway and
+   clipargo-copy of the same data.
+2. With the private sway only: starts clipargod and the popup in a fresh sway and
    measures a 100 MiB paste from the history, how long the popup takes to open,
    the memory of both, and how often each wakes up while idle.
 For stable numbers pin it to fast cores, e.g. `taskset -c 0-15 bench/bench.sh`.
@@ -69,13 +69,13 @@ fi
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 cargo build --release --quiet --manifest-path "$root/Cargo.toml" || exit 1
-C=$root/target/release/clipleaf-copy
-P=$root/target/release/clipleaf-paste
-D=$root/target/release/clipleafd
-G=$root/target/release/clipleaf-default-gui
-GC=$root/target/release/clipleaf-default-gui-ctl
+C=$root/target/release/clipargo-copy
+P=$root/target/release/clipargo-paste
+D=$root/target/release/clipargod
+G=$root/target/release/clipargo-default-gui
+GC=$root/target/release/clipargo-default-gui-ctl
 if [[ $compositor == sway ]] && ! $skip_gui; then
-  cargo build --release --quiet --manifest-path "$root/Cargo.toml" -p clipleaf-default-gui || {
+  cargo build --release --quiet --manifest-path "$root/Cargo.toml" -p clipargo-default-gui || {
     echo "Building the popup failed: it needs the GTK 4 (4.18+) and gtk4-layer-shell (1.0.4+) development files" >&2
     echo "(Arch: gtk4 gtk4-layer-shell, Debian/Ubuntu: libgtk-4-dev libgtk4-layer-shell-dev, Fedora: gtk4-devel gtk4-layer-shell-devel)," >&2
     echo "or run with --skip-gui" >&2
@@ -83,7 +83,7 @@ if [[ $compositor == sway ]] && ! $skip_gui; then
   }
 fi
 
-W=$(mktemp -d "${TMPDIR:-/tmp}/clipleaf-bench.XXXXXX")
+W=$(mktemp -d "${TMPDIR:-/tmp}/clipargo-bench.XXXXXX")
 compositor_pid=""
 daemon_pid=""
 gui_pid=""
@@ -136,7 +136,7 @@ trap 'exit 130' INT TERM
 if [[ $compositor == sway ]]; then start_sway run pixman; else start_host; fi
 
 # Payloads, by size.
-words="hello from the clipleaf bench"
+words="hello from the clipargo bench"
 printf '%s 1234567890' "$words" > "$W/40B"
 text_bytes() { head -c "$1" /dev/urandom | base64 -w 0 | head -c "$1"; }
 text_bytes 100 > "$W/100B"
@@ -161,12 +161,12 @@ median_ms() { awk -F, 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "median" ||
 
 median() { sort -n | awk '{ a[NR] = $1 } END { print a[int((NR + 1) / 2)] }'; }
 
-# owner_kb: resident memory in KiB of the newest background clipleaf-copy process
+# owner_kb: resident memory in KiB of the newest background clipargo-copy process
 owner_kb() {
   local pid
   sleep 0.1
   pid=$(pgrep -n -f "^$C( |$)")
-  [[ -n $pid ]] || { echo "no background clipleaf-copy process found" >&2; exit 1; }
+  [[ -n $pid ]] || { echo "no background clipargo-copy process found" >&2; exit 1; }
   awk '/^VmRSS:/ { print $2 }' "/proc/$pid/status"
 }
 
@@ -220,18 +220,18 @@ row() { printf '| %s<br>`%s` | %s ms | %s MiB |\n' "$1" "$3" "$(median_ms "$2")"
 echo
 echo "| | Time | Memory |"
 echo "| --- | ---: | ---: |"
-row "Copy a ${#words} B text argument" copy-args 'clipleaf-copy <text>'
+row "Copy a ${#words} B text argument" copy-args 'clipargo-copy <text>'
 for size in "${sizes[@]}"; do
-  row "Copy $(label "$size") from stdin" "copy-$size" clipleaf-copy
+  row "Copy $(label "$size") from stdin" "copy-$size" clipargo-copy
 done
 for size in "${sizes[@]}"; do
-  row "Paste $(label "$size") to a file" "paste-$size" 'clipleaf-paste -t text/plain'
+  row "Paste $(label "$size") to a file" "paste-$size" 'clipargo-paste -t text/plain'
 done
 echo
 echo "Median of $runs runs ($big_runs for 100 MiB) with $(hyperfine --version), $where, $cpu, Linux $(uname -r)."
 echo "Memory is resident memory: for copies, of the background process that keeps the copy available; for pastes, the median peak of 5 runs."
 
-# 2. The history service (clipleafd) and the popup. They need the private sway.
+# 2. The history service (clipargod) and the popup. They need the private sway.
 if [[ $compositor != sway ]]; then
   echo
   echo "The history service and the popup are only measured in the private sway (without --compositor host)."
@@ -257,8 +257,8 @@ kib_mib() { awk -v k="$1" 'BEGIN { printf "%.1f", k / 1024 }'; }
 
 "$D" > "$W/daemon.log" 2>&1 &
 daemon_pid=$!
-wait_for test -S "$XDG_RUNTIME_DIR/clipleaf/daemon.sock" ||
-  { echo "clipleafd did not start:" >&2; tail -5 "$W/daemon.log" >&2; exit 1; }
+wait_for test -S "$XDG_RUNTIME_DIR/clipargo/daemon.sock" ||
+  { echo "clipargod did not start:" >&2; tail -5 "$W/daemon.log" >&2; exit 1; }
 
 # A history in use: 100 text entries of about 100 B.
 for i in $(seq 100); do "$C" "entry $i: $(text_bytes 90)" 2>> "$W/owner.err"; sleep 0.02; done
@@ -280,17 +280,17 @@ daemon_idle=$(idle "$daemon_pid")
 daemon_rss_100=$(rss_kb "$daemon_pid")
 daemon_anon_100=$(anon_kb "$daemon_pid")
 
-# 100 MiB from the history: copied, stored by clipleafd, then the copy exits and clipleafd takes the clipboard over.
+# 100 MiB from the history: copied, stored by clipargod, then the copy exits and clipargod takes the clipboard over.
 echo "  100 MiB from the history" >&2
 "$C" < "$W/100MiB" 2>> "$W/owner.err"
 big=$(stat -c %s "$W/100MiB")
-stored() { find "$W/state/clipleaf/payloads" -type f -size "${big}c" 2> /dev/null | grep -q .; }
+stored() { find "$W/state/clipargo/payloads" -type f -size "${big}c" 2> /dev/null | grep -q .; }
 wait_for stored || wait_for stored ||
-  { echo "clipleafd did not store the 100 MiB copy:" >&2; tail -5 "$W/daemon.log" >&2; exit 1; }
+  { echo "clipargod did not store the 100 MiB copy:" >&2; tail -5 "$W/daemon.log" >&2; exit 1; }
 sleep 0.5
 pkill -n -f "^$C( |\$)"
-owned() { "$P" -l 2> /dev/null | grep -q '^x-clipleaf/'; }
-wait_for owned || { echo "clipleafd did not take the clipboard over:" >&2; tail -5 "$W/daemon.log" >&2; exit 1; }
+owned() { "$P" -l 2> /dev/null | grep -q '^x-clipargo/'; }
+wait_for owned || { echo "clipargod did not take the clipboard over:" >&2; tail -5 "$W/daemon.log" >&2; exit 1; }
 check_paste "$W/100MiB" "$P" -t text/plain
 measure history-100MiB "$big_runs" --output "$W/out" "'$P' -t text/plain"
 daemon_rss_big=$(rss_kb "$daemon_pid")
@@ -298,12 +298,12 @@ daemon_anon_big=$(anon_kb "$daemon_pid")
 
 if ! $skip_gui; then
   echo "popup..." >&2
-  mkdir "$W/config/clipleaf-default-gui"
+  mkdir "$W/config/clipargo-default-gui"
   # Centered: at the pointer it first asks the compositor where the pointer is, and a headless sway has none.
-  printf 'position = "center"\n' > "$W/config/clipleaf-default-gui/config.toml"
+  printf 'position = "center"\n' > "$W/config/clipargo-default-gui/config.toml"
   WAYLAND_DEBUG=1 "$G" > "$W/gui.log" 2> "$W/gui.wl" &
   gui_pid=$!
-  wait_for test -S "$XDG_RUNTIME_DIR/clipleaf-default-gui/gui.sock" ||
+  wait_for test -S "$XDG_RUNTIME_DIR/clipargo-default-gui/gui.sock" ||
     { echo "the popup did not start:" >&2; grep -v '^\[' "$W/gui.wl" | tail -5 >&2; exit 1; }
   sleep 2 # it draws itself once at startup, hidden
   for _ in $(seq "$shows"); do
@@ -341,9 +341,9 @@ fi
 echo
 echo "| History service and popup | |"
 echo "| --- | ---: |"
-echo "| Paste 100 MiB from the history to a file<br>\`clipleaf-paste -t text/plain\` | $(median_ms history-100MiB) ms |"
+echo "| Paste 100 MiB from the history to a file<br>\`clipargo-paste -t text/plain\` | $(median_ms history-100MiB) ms |"
 $skip_gui ||
-  echo "| Open the popup: from \`clipleaf-default-gui-ctl show\` to its first frame (median, slowest of $shows) | $show_median ms ($show_max ms) |"
+  echo "| Open the popup: from \`clipargo-default-gui-ctl show\` to its first frame (median, slowest of $shows) | $show_median ms ($show_max ms) |"
 echo "| Memory of the history service with 100 entries: private (resident) | $(kib_mib "$daemon_anon_100") MiB ($(kib_mib "$daemon_rss_100") MiB) |"
 echo "| Memory of the history service after serving 100 MiB: private (resident) | $(kib_mib "$daemon_anon_big") MiB ($(kib_mib "$daemon_rss_big") MiB) |"
 $skip_gui || echo "| Memory of the popup while hidden: private (resident) | $(kib_mib "$gui_anon") MiB ($(kib_mib "$gui_rss") MiB) |"

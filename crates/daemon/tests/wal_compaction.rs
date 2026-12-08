@@ -1,5 +1,5 @@
 //! The log stops growing: once it holds at least 1 MiB of dead bytes (records of entries that
-//! are gone, overwritten or unknown) and no fewer dead than live bytes, `clipleafd` rewrites it
+//! are gone, overwritten or unknown) and no fewer dead than live bytes, `clipargod` rewrites it
 //! as one Insert per live entry under a new salt and renames it over `wal.log`
 //! (current-step.md 2d item 6). Dead bytes are made here as records of an unknown type, which
 //! the replay skips and the compaction drops like any other dead record.
@@ -103,7 +103,7 @@ fn a_temporary_log_left_by_a_crash_mid_compaction_is_removed_at_startup() {
     let state = StateDir::new();
     let daemon = Daemon::start_in(&state);
     daemon.stop();
-    let tmp = state.root().join("clipleaf/wal.log.tmp");
+    let tmp = state.root().join("clipargo/wal.log.tmp");
     fs::write(&tmp, b"half a compaction").unwrap();
 
     let _daemon = Daemon::start_in(&state);

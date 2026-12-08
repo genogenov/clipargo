@@ -1,4 +1,4 @@
-//! The real `clipleafd` binary against the scripted raw peer: which copies it fetches, which
+//! The real `clipargod` binary against the scripted raw peer: which copies it fetches, which
 //! types it asks for, what it keeps on disk, and that a source that never answers holds up
 //! nothing but its own job.
 
@@ -6,7 +6,7 @@ mod common;
 
 use std::fs;
 
-use clipleaf_test_common::raw::{
+use clipargo_test_common::raw::{
     proto::*,
     wire::{self},
 };

@@ -7,8 +7,8 @@ use std::{
     },
 };
 
-use clipleaf_core::{ContentKind, ffi::event_fd::EventFd};
-use clipleaf_ipc::protocol::v1::models::{Paste, Restore};
+use clipargo_core::{ContentKind, ffi::event_fd::EventFd};
+use clipargo_ipc::protocol::v1::models::{Paste, Restore};
 
 use crate::ipc::message_handler::ReplyWaitHandle;
 

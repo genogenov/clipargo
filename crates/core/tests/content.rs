@@ -2,7 +2,7 @@
 //! how many items a file list holds (`FileListScan`: fed in pieces of any size, as a fetch reads
 //! them).
 
-use clipleaf_core::{ContentKind, ContentKinds, FileListFormat, FileListScan, classify_mime};
+use clipargo_core::{ContentKind, ContentKinds, FileListFormat, FileListScan, classify_mime};
 
 fn kinds(mimes: &[&str]) -> Vec<ContentKind> {
     let mimes: Vec<_> = mimes.iter().map(|m| classify_mime(*m)).collect();

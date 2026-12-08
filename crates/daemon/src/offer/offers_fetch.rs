@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use clipleaf_core::{
+use clipargo_core::{
     Mime, WlSessionManager,
     ffi::{
         event_fd::EventFd,
@@ -194,7 +194,7 @@ mod tests {
         thread,
     };
 
-    use clipleaf_core::MimeKind;
+    use clipargo_core::MimeKind;
 
     use super::*;
     use crate::storage::Entry;
@@ -207,7 +207,7 @@ mod tests {
     impl Dir {
         fn new() -> Self {
             static N: AtomicU32 = AtomicU32::new(0);
-            let p = std::env::temp_dir().join(format!("clipleafd-fetch-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+            let p = std::env::temp_dir().join(format!("clipargod-fetch-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
             fs::create_dir_all(&p).unwrap();
             Dir(p)
         }

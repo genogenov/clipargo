@@ -3,7 +3,7 @@ use std::{
     io::{self, ErrorKind, Read, Seek},
 };
 
-use clipleaf_core::{log_debug, log_warn};
+use clipargo_core::{log_debug, log_warn};
 
 use crate::storage::wal::{
     encoder::{Header, MAX_RECORD_LEN, RestoreRecord, decode_record},

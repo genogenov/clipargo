@@ -4,8 +4,8 @@ use std::{
     sync::{Arc, mpsc::Sender},
 };
 
-use clipleaf_core::ffi::event_fd::EventFd;
-use clipleaf_ipc::protocol::{
+use clipargo_core::ffi::event_fd::EventFd;
+use clipargo_ipc::protocol::{
     Request,
     codec::encode_frame,
     error::ProtocolError,

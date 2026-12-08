@@ -1,6 +1,6 @@
 //! Frame header wire format and message type mapping.
 
-use clipleaf_ipc::protocol::header::{EventType, HEADER_LEN, Header, MAX_FRAME_LEN, MAX_REQUEST_LEN, MessageType, RequestType};
+use clipargo_ipc::protocol::header::{EventType, HEADER_LEN, Header, MAX_FRAME_LEN, MAX_REQUEST_LEN, MessageType, RequestType};
 
 const ALL_REQUESTS: [RequestType; 8] = [
     RequestType::Hello,

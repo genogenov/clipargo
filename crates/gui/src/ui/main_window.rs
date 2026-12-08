@@ -6,9 +6,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clipleaf_core::{WlPointerPlacement, WlPointerSession, log_error, log_info};
-use clipleaf_default_gui::GuiCommand;
-use clipleaf_ipc::protocol::v1::models::Paste;
+use clipargo_core::{WlPointerPlacement, WlPointerSession, log_error, log_info};
+use clipargo_default_gui::GuiCommand;
+use clipargo_ipc::protocol::v1::models::Paste;
 use gtk4::{
     gdk::{
         self,
@@ -32,8 +32,8 @@ use crate::{
     ui::{classes, clear_dialog::ClearDialog, icons, item_list::ItemList, search_field::SearchField, tooltip},
 };
 
-const NAMESPACE: &str = "clipleaf-default-gui";
-const BACKDROP_NAMESPACE: &str = "clipleaf-pointer-probe";
+const NAMESPACE: &str = "clipargo-default-gui";
+const BACKDROP_NAMESPACE: &str = "clipargo-pointer-probe";
 
 #[derive(Clone, Copy)]
 enum CardTarget {

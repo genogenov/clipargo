@@ -2,7 +2,7 @@
 //!
 //! It plays the compositor with exact control over bytes and file descriptors: split messages,
 //! EOF mid-message, malformed input, fds counted per `recvmsg`, non-UTF-8 strings. It has its own
-//! wire encoder and decoder on rustix and shares nothing with `clipleaf_core::ffi`, so a wrong
+//! wire encoder and decoder on rustix and shares nothing with `clipargo_core::ffi`, so a wrong
 //! constant or layout cannot be wrong on both sides.
 //!
 //! Unix sockets deliver a `sendmsg` synchronously, so after [`RawPeer::send`] returns the bytes
@@ -24,10 +24,10 @@ use rustix::net::{
     RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, ReturnFlags, SendAncillaryBuffer, SendAncillaryMessage, SendFlags, recvmsg, sendmsg,
 };
 
-/// Object ids and opcodes of the protocol as written in the XML (not taken from clipleaf).
+/// Object ids and opcodes of the protocol as written in the XML (not taken from clipargo).
 pub mod proto {
     pub const DISPLAY: u32 = 1;
-    /// First ids clipleaf hands out, in order: registry, then the sync callback.
+    /// First ids clipargo hands out, in order: registry, then the sync callback.
     pub const REGISTRY: u32 = 2;
     pub const CALLBACK: u32 = 3;
     /// After `initialize`: manager bound first, then the seat, then the device.
@@ -163,7 +163,7 @@ impl RawCompositor {
         use std::os::unix::fs::DirBuilderExt;
         let dir = loop {
             let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-            let dir = std::env::temp_dir().join(format!("clipleaf-raw-{}-{n}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("clipargo-raw-{}-{n}", std::process::id()));
             match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
                 Ok(()) => break dir,
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,

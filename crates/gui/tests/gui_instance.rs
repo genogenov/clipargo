@@ -1,4 +1,4 @@
-//! `clipleaf-default-gui` paths that exit before GTK starts: usage, and the losing side of the
+//! `clipargo-default-gui` paths that exit before GTK starts: usage, and the losing side of the
 //! single-instance lock. Nothing here may reach `build_app`.
 
 mod common;
@@ -18,7 +18,7 @@ fn help_prints_usage_and_exits_0() {
     assert_no_panic(&out);
     assert_eq!(out.status.code(), Some(0));
     assert!(String::from_utf8_lossy(&out.stdout).contains("Usage:"));
-    assert!(!rt.path().join("clipleaf-default-gui").exists(), "--help must not touch the runtime dir");
+    assert!(!rt.path().join("clipargo-default-gui").exists(), "--help must not touch the runtime dir");
 }
 
 #[test]
@@ -27,7 +27,7 @@ fn unknown_argument_exits_2() {
     let out = output(&mut command(Path::new(GUI), Some(&rt), home.path(), &["--bogus"]));
     assert_no_panic(&out);
     assert_eq!(out.status.code(), Some(2), "{}", String::from_utf8_lossy(&out.stderr));
-    assert!(!rt.path().join("clipleaf-default-gui").exists());
+    assert!(!rt.path().join("clipargo-default-gui").exists());
 }
 
 /// Another instance holds the lock: exit 0 at once, and leave the winner's gui.sock alone

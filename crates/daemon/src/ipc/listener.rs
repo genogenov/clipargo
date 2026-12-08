@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use clipleaf_core::{
+use clipargo_core::{
     ffi::{
         event_fd::EventFd,
         poll::{PollEvents, PollFd, poll},

@@ -4,7 +4,7 @@ use std::{
     io::{self, BufReader, Cursor, ErrorKind, Read, Seek},
 };
 
-use clipleaf_core::log_debug;
+use clipargo_core::log_debug;
 use image::{
     DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, Limits, Pixel, Rgba, RgbaImage,
     metadata::Orientation::{Rotate90, Rotate90FlipH, Rotate270, Rotate270FlipH},

@@ -1,4 +1,4 @@
-//! The real `clipleafd` binary against the scripted raw peer, shared by the daemon's tests.
+//! The real `clipargod` binary against the scripted raw peer, shared by the daemon's tests.
 //!
 //! The tests observe only what the daemon does: the requests it sends and what it writes to
 //! `wal.log` and `payloads/`, never its log lines. Every wait is for a request (blocking on the
@@ -8,7 +8,7 @@
 //!
 //! The history itself isn't readable until step 4's IPC, so a test asks it by copying: a copy
 //! of an entry that is in the history is a duplicate (a Touch record), anything else is a new
-//! entry (an Insert record). Set `CLIPLEAF_TEST_LOG=debug` to see the daemon's stderr.
+//! entry (an Insert record). Set `CLIPARGO_TEST_LOG=debug` to see the daemon's stderr.
 //!
 //! Every image type gets a Thumb record some time after its Insert, from one of two workers in
 //! any order, so `next_record` sets Thumb records aside (`thumbs`) and `wait_thumb` waits for
@@ -39,8 +39,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clipleaf_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
-use clipleaf_test_common::{
+use clipargo_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
+use clipargo_test_common::{
     bins::Guarded,
     raw::{
         self, RawCompositor, RawPeer,
@@ -53,14 +53,14 @@ pub const WAIT: Duration = Duration::from_secs(10);
 pub const UTF8: &str = "text/plain;charset=utf-8";
 pub const PNG: &str = "image/png";
 
-/// `$XDG_STATE_HOME` for one test: the daemon keeps its history in `<root>/clipleaf`.
+/// `$XDG_STATE_HOME` for one test: the daemon keeps its history in `<root>/clipargo`.
 /// Removed when the test ends.
 pub struct StateDir(PathBuf);
 
 impl StateDir {
     pub fn new() -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
-        let root = std::env::temp_dir().join(format!("clipleafd-state-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        let root = std::env::temp_dir().join(format!("clipargod-state-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         Self(root)
@@ -71,11 +71,11 @@ impl StateDir {
     }
 
     pub fn wal(&self) -> PathBuf {
-        self.0.join("clipleaf/wal.log")
+        self.0.join("clipargo/wal.log")
     }
 
     pub fn payloads(&self) -> PathBuf {
-        self.0.join("clipleaf/payloads")
+        self.0.join("clipargo/payloads")
     }
 
     pub fn wal_bytes(&self) -> Vec<u8> {
@@ -121,14 +121,14 @@ impl Drop for StateDir {
 }
 
 /// `$XDG_RUNTIME_DIR` for one test (mode 0700, as a login session's): the daemon keeps its
-/// IPC socket and runtime lock in `<root>/clipleaf`. Removed when the test ends.
+/// IPC socket and runtime lock in `<root>/clipargo`. Removed when the test ends.
 pub struct RuntimeDir(PathBuf);
 
 impl RuntimeDir {
     pub fn new() -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
         // Short: the socket path must fit in sun_path (108 bytes).
-        let root = std::env::temp_dir().join(format!("clipleafd-run-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        let root = std::env::temp_dir().join(format!("clipargod-run-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
         let _ = fs::remove_dir_all(&root);
         fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
         Self(root)
@@ -138,13 +138,13 @@ impl RuntimeDir {
         &self.0
     }
 
-    /// `<root>/clipleaf`, the daemon's own dir.
+    /// `<root>/clipargo`, the daemon's own dir.
     pub fn dir(&self) -> PathBuf {
-        self.0.join("clipleaf")
+        self.0.join("clipargo")
     }
 
     pub fn socket(&self) -> PathBuf {
-        self.0.join(clipleaf_ipc::RELATIVE_SOCKET_PATH)
+        self.0.join(clipargo_ipc::RELATIVE_SOCKET_PATH)
     }
 }
 
@@ -183,7 +183,7 @@ pub struct Receive {
     pub fd: OwnedFd,
 }
 
-/// How a test starts `clipleafd`, beyond the history and runtime dirs: its arguments, more
+/// How a test starts `clipargod`, beyond the history and runtime dirs: its arguments, more
 /// environment, and a lower soft open-file limit to start from.
 #[derive(Default)]
 pub struct Launch {
@@ -207,9 +207,9 @@ impl Launch {
     }
 
     pub fn command(&self, state: &StateDir, runtime: &RuntimeDir, display: &OsStr) -> Command {
-        let bin = env!("CARGO_BIN_EXE_clipleafd");
+        let bin = env!("CARGO_BIN_EXE_clipargod");
         let mut command = match self.soft_nofile {
-            // the shell lowers the soft limit, then becomes clipleafd
+            // the shell lowers the soft limit, then becomes clipargod
             Some(soft) => {
                 let mut c = Command::new("sh");
                 c.args(["-c", &format!("ulimit -Sn {soft} && exec \"$0\" \"$@\""), bin]);
@@ -230,13 +230,13 @@ impl Launch {
     }
 }
 
-/// Runs `clipleafd` until it exits on its own (a config or usage error, another daemon running,
+/// Runs `clipargod` until it exits on its own (a config or usage error, another daemon running,
 /// no compositor) and returns its status and stderr. `WAYLAND_DISPLAY` names no socket, so a
 /// daemon that gets past its setup exits with 1 when it tries to connect.
 pub fn run_to_exit(state: &StateDir, runtime: &RuntimeDir, launch: &Launch) -> (std::process::ExitStatus, String) {
-    let mut command = launch.command(state, runtime, OsStr::new("clipleaf-test-no-compositor"));
-    command.env("CLIPLEAF_LOG", "info").stderr(Stdio::piped());
-    let child = Guarded::new(command.spawn().expect("spawn clipleafd"));
+    let mut command = launch.command(state, runtime, OsStr::new("clipargo-test-no-compositor"));
+    command.env("CLIPARGO_LOG", "info").stderr(Stdio::piped());
+    let child = Guarded::new(command.spawn().expect("spawn clipargod"));
     let (tx, rx) = std::sync::mpsc::channel();
     let waiter = thread::spawn(move || {
         let mut child = child;
@@ -244,7 +244,7 @@ pub fn run_to_exit(state: &StateDir, runtime: &RuntimeDir, launch: &Launch) -> (
         let _ = tx.send(());
         output
     });
-    rx.recv_timeout(WAIT).expect("clipleafd kept running");
+    rx.recv_timeout(WAIT).expect("clipargod kept running");
     let output = waiter.join().unwrap();
     (output.status, String::from_utf8_lossy(&output.stderr).into_owned())
 }
@@ -286,7 +286,7 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// Starts `clipleafd` with a fresh history of its own.
+    /// Starts `clipargod` with a fresh history of its own.
     pub fn start() -> Self {
         let state = StateDir::new();
         let mut daemon = Self::start_in(&state);
@@ -294,7 +294,7 @@ impl Daemon {
         daemon
     }
 
-    /// Starts `clipleafd` on a fresh raw compositor with the history in `state` and a runtime
+    /// Starts `clipargod` on a fresh raw compositor with the history in `state` and a runtime
     /// dir of its own, and answers its registry round trip.
     pub fn start_in(state: &StateDir) -> Self {
         let runtime = RuntimeDir::new();
@@ -320,19 +320,19 @@ impl Daemon {
     pub fn start_launch(state: &StateDir, runtime: &RuntimeDir, launch: &Launch) -> Self {
         let comp = RawCompositor::new();
         let mut command = launch.command(state, runtime, comp.path().as_os_str());
-        match std::env::var("CLIPLEAF_TEST_LOG") {
-            Ok(level) => command.env("CLIPLEAF_LOG", level).stderr(Stdio::inherit()),
-            Err(_) => command.env("CLIPLEAF_LOG", "off").stderr(Stdio::null()),
+        match std::env::var("CLIPARGO_TEST_LOG") {
+            Ok(level) => command.env("CLIPARGO_LOG", level).stderr(Stdio::inherit()),
+            Err(_) => command.env("CLIPARGO_LOG", "off").stderr(Stdio::null()),
         };
-        let mut child = command.spawn().expect("spawn clipleafd");
+        let mut child = command.spawn().expect("spawn clipargod");
         // A daemon that fails at startup never connects: fail with its exit status, don't hang.
         let mut listener = [PollFd::new(comp.listener_fd(), PollEvents::IN)];
         if !matches!(poll(&mut listener, Some(WAIT)), Ok(PollResult::Ready(_))) {
             let _ = child.kill();
-            panic!("clipleafd never connected: {:?}", child.wait());
+            panic!("clipargod never connected: {:?}", child.wait());
         }
         if let Some(status) = child.try_wait().unwrap() {
-            panic!("clipleafd exited at startup: {status}");
+            panic!("clipargod exited at startup: {status}");
         }
         let peer = comp.accept();
         let mut daemon = Self {
@@ -372,7 +372,7 @@ impl Daemon {
             // Readable with nothing to read is EOF: the daemon hung up (it failed at startup).
             if requests.is_empty() {
                 let status = self.child.as_mut().unwrap().child().try_wait().unwrap();
-                panic!("clipleafd hung up before get_data_device (exit status: {status:?})");
+                panic!("clipargod hung up before get_data_device (exit status: {status:?})");
             }
             seen.extend(requests);
         }
@@ -413,7 +413,7 @@ impl Daemon {
             if let Some(status) = child.try_wait().unwrap() {
                 return status;
             }
-            assert!(start.elapsed() < WAIT, "clipleafd kept running");
+            assert!(start.elapsed() < WAIT, "clipargod kept running");
             thread::sleep(Duration::from_millis(1));
         }
     }
@@ -456,12 +456,12 @@ impl Daemon {
             if let Some(status) = child.child().try_wait().unwrap() {
                 return status;
             }
-            assert!(start.elapsed() < WAIT, "clipleafd kept running after the compositor went away");
+            assert!(start.elapsed() < WAIT, "clipargod kept running after the compositor went away");
             thread::sleep(Duration::from_millis(1));
         }
     }
 
-    /// The daemon's IPC socket path (`$XDG_RUNTIME_DIR/clipleaf/daemon.sock`).
+    /// The daemon's IPC socket path (`$XDG_RUNTIME_DIR/clipargo/daemon.sock`).
     pub fn socket(&self) -> &Path {
         &self.socket
     }
@@ -474,7 +474,7 @@ impl Daemon {
     pub fn wait_readable(&self, what: &str) {
         let mut fds = [PollFd::new(self.peer.as_fd(), PollEvents::IN)];
         let ready = poll(&mut fds, Some(WAIT)).unwrap();
-        assert!(matches!(ready, PollResult::Ready(_)), "no {what} from clipleafd");
+        assert!(matches!(ready, PollResult::Ready(_)), "no {what} from clipargod");
     }
 
     pub fn send(&self, events: &[Vec<u8>]) {
@@ -518,7 +518,7 @@ impl Daemon {
         let mut receives = Vec::new();
         self.wait_readable("request");
         let batches = self.peer.recv_batches();
-        assert!(!batches.is_empty(), "clipleafd hung up");
+        assert!(!batches.is_empty(), "clipargod hung up");
         for batch in batches {
             self.fds.extend(batch.fds);
             for request in wire::parse(&batch.bytes) {
@@ -574,7 +574,7 @@ impl Daemon {
     pub fn pump_until(&mut self, what: &str, mut done: impl FnMut(&Self) -> bool) {
         let start = Instant::now();
         while !done(self) {
-            assert!(start.elapsed() < WAIT, "clipleafd never: {what}");
+            assert!(start.elapsed() < WAIT, "clipargod never: {what}");
             let _ = self.receives_once();
         }
     }
@@ -584,7 +584,7 @@ impl Daemon {
         let mut listener = [PollFd::new(self.comp.listener_fd(), PollEvents::IN)];
         assert!(
             matches!(poll(&mut listener, Some(WAIT)), Ok(PollResult::Ready(_))),
-            "clipleafd never opened its input connection"
+            "clipargod never opened its input connection"
         );
         input::InputPeer::new(self.comp.accept())
     }
@@ -745,9 +745,9 @@ impl Daemon {
             }
             let child = self.child.as_mut().unwrap().child();
             if let Some(status) = child.try_wait().unwrap() {
-                panic!("clipleafd exited ({status}) before compacting");
+                panic!("clipargod exited ({status}) before compacting");
             }
-            assert!(start.elapsed() < WAIT, "clipleafd never compacted");
+            assert!(start.elapsed() < WAIT, "clipargod never compacted");
             thread::sleep(Duration::from_millis(1));
         }
     }
@@ -773,9 +773,9 @@ impl Daemon {
             }
             let child = self.child.as_mut().unwrap().child();
             if let Some(status) = child.try_wait().unwrap() {
-                panic!("clipleafd exited ({status}) before writing record {}", self.seen);
+                panic!("clipargod exited ({status}) before writing record {}", self.seen);
             }
-            assert!(start.elapsed() < WAIT, "no WAL record {} from clipleafd", self.seen);
+            assert!(start.elapsed() < WAIT, "no WAL record {} from clipargod", self.seen);
             thread::sleep(Duration::from_millis(1));
         }
     }
@@ -822,7 +822,7 @@ pub fn answer(receive: Receive, bytes: &[u8]) {
 
 /// A config file in a dir of its own, removed with the state dir's.
 pub fn config_file(state: &StateDir, name: &str, text: &str) -> PathBuf {
-    let path = state.root().join("config").join(name).join("clipleaf/config.toml");
+    let path = state.root().join("config").join(name).join("clipargo/config.toml");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, text).unwrap();
     path

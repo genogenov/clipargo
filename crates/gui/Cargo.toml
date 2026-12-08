@@ -1,16 +1,16 @@
 [package]
-name = "clipleaf-default-gui"
+name = "clipargo-default-gui"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-default-run = "clipleaf-default-gui"
+default-run = "clipargo-default-gui"
 
 [dependencies]
-clipleaf-core = { path = "../core" }
-clipleaf-ipc = { path = "../ipc" }
+clipargo-core = { path = "../core" }
+clipargo-ipc = { path = "../ipc" }
 gtk4 = { version = "0.11.5", features = ["v4_12"] }
 gtk4-layer-shell = { version = "0.9.0" }
 glib-unix = { version = "0.22.8" }
@@ -20,4 +20,4 @@ toml = { version = "1.2.3", default-features = false, features = ["std", "serde"
 toml_edit = { version = "0.25.21", default-features = false, features = ["parse", "display"] }
 
 [dev-dependencies]
-clipleaf-test-common = { path = "../tests-common" }
+clipargo-test-common = { path = "../tests-common" }

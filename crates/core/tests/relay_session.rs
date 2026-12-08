@@ -1,6 +1,6 @@
 //! The session API as owner and as paster through the wayland-server relay
-//! (`clipleaf_test_common::compositor()`): the user-scenario flows, with an independent
-//! production parser reading clipleaf's requests. The relay runs on its own thread, so every
+//! (`clipargo_test_common::compositor()`): the user-scenario flows, with an independent
+//! production parser reading clipargo's requests. The relay runs on its own thread, so every
 //! EOF check here is a BLOCKING read (the relay dups forwarded fds: EOF can be microseconds late).
 
 use std::{
@@ -8,8 +8,8 @@ use std::{
     os::fd::OwnedFd,
 };
 
-use clipleaf_core::{WlBufferedStream, WlSessionEvent, WlSessionManager, mime_types::TEXT_MIME_TYPES};
-use clipleaf_test_common::{Config, Note, TestCompositor, compositor, compositor_with, fds};
+use clipargo_core::{WlBufferedStream, WlSessionEvent, WlSessionManager, mime_types::TEXT_MIME_TYPES};
+use clipargo_test_common::{Config, Note, TestCompositor, compositor, compositor_with, fds};
 
 fn session(comp: &TestCompositor) -> WlSessionManager {
     let stream = WlBufferedStream::connect(&comp.socket_path()).unwrap();
@@ -191,7 +191,7 @@ fn raw_requests_pass_the_relays_parser_and_a_big_offer_list_survives_overflow() 
     // 100 types of ~40 bytes overflow the 4096-byte write buffer; the relay (a different
     // implementation) must see every one of them, in order.
     let comp = compositor();
-    let mimes: Vec<String> = (0..100).map(|i| format!("application/x-clipleaf-test-{i:03}")).collect();
+    let mimes: Vec<String> = (0..100).map(|i| format!("application/x-clipargo-test-{i:03}")).collect();
     let refs: Vec<&str> = mimes.iter().map(String::as_str).collect();
     let (_owner, _) = owner_of(&comp, &refs, false);
     assert_eq!(comp.wait_selection(false), mimes);

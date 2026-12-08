@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use clipleaf_core::ffi::{
+use clipargo_core::ffi::{
     event_fd::EventFd,
     poll::{PollEvents, PollFd, PollResult, poll},
 };
@@ -83,7 +83,7 @@ fn an_event_fd_is_readable_from_the_first_signal_until_it_is_drained() {
 fn an_event_fd_is_close_on_exec() {
     // Set at creation (EFD_CLOEXEC), so a fork + exec elsewhere in the process can't inherit it.
     // Read back with F_GETFD (rustix, independent of core's per-arch constants).
-    use clipleaf_test_common::rustix::io::{FdFlags, fcntl_getfd};
+    use clipargo_test_common::rustix::io::{FdFlags, fcntl_getfd};
     let event = EventFd::new().unwrap();
     let flags = fcntl_getfd(event.as_fd()).unwrap();
     assert!(flags.contains(FdFlags::CLOEXEC), "{flags:?}");

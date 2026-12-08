@@ -8,7 +8,7 @@ use std::{
     sync::Arc,
 };
 
-use clipleaf_core::{FileListScan, Mime, MimeKind, log_debug, log_error};
+use clipargo_core::{FileListScan, Mime, MimeKind, log_debug, log_error};
 use xxhash_rust::xxh3::Xxh3;
 
 use crate::storage::{Data, EntryBuilder, TypeData, TypeMeta};

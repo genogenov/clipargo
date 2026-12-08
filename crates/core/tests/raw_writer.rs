@@ -10,8 +10,8 @@ use std::{
     io::{self, ErrorKind, PipeReader, Write},
 };
 
-use clipleaf_core::{WlDataControlOffer, WlSessionManager};
-use clipleaf_test_common::{
+use clipargo_core::{WlDataControlOffer, WlSessionManager};
+use clipargo_test_common::{
     fds,
     raw::{Batch, all_bytes, wire},
 };

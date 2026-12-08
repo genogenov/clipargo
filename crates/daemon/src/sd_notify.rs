@@ -11,7 +11,7 @@ use std::{
     },
 };
 
-use clipleaf_core::log_warn;
+use clipargo_core::log_warn;
 
 /// systemd's readiness protocol (sd_notify(3)) - https://man.archlinux.org/man/sd_notify.3.en <br>
 /// one datagram to $NOTIFY_SOCKET, a path or an
@@ -26,7 +26,7 @@ pub fn notify(state: State) {
     }
 }
 
-/// What clipleafd reports to systemd.
+/// What clipargod reports to systemd.
 #[derive(Clone, Copy, Debug)]
 pub enum State {
     Ready,

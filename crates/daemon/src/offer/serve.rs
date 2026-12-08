@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clipleaf_core::{log_debug, log_error, log_warn, serve_bytes_nonblocking, serve_file_nonblocking};
+use clipargo_core::{log_debug, log_error, log_warn, serve_bytes_nonblocking, serve_file_nonblocking};
 
 use crate::{
     storage::{Data, Entry},

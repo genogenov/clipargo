@@ -6,8 +6,8 @@ mod helpers;
 
 use std::{io::ErrorKind, io::Write};
 
-use clipleaf_core::{WlSessionEvent, pick_best_mime};
-use clipleaf_test_common::{
+use clipargo_core::{WlSessionEvent, pick_best_mime};
+use clipargo_test_common::{
     fds,
     raw::{self, wire},
 };
@@ -62,9 +62,9 @@ fn initialize_fails_without_a_seat() {
 fn initialize_reports_a_compositor_that_closed_the_connection_as_a_broken_pipe() {
     // The peer is gone before the first request: the write of get_registry + sync fails.
     let comp = raw::RawCompositor::new();
-    let stream = clipleaf_core::WlBufferedStream::connect(comp.path()).unwrap();
+    let stream = clipargo_core::WlBufferedStream::connect(comp.path()).unwrap();
     comp.accept().close();
-    let err = err_of(clipleaf_core::WlSessionManager::initialize(stream));
+    let err = err_of(clipargo_core::WlSessionManager::initialize(stream));
     assert_eq!(err.kind(), ErrorKind::BrokenPipe, "{err}");
 }
 
@@ -72,10 +72,10 @@ fn initialize_reports_a_compositor_that_closed_the_connection_as_a_broken_pipe()
 fn initialize_reports_a_compositor_that_hangs_up_before_the_sync_as_an_unexpected_eof() {
     // The peer accepts the requests but never answers and stops sending: the read hits EOF.
     let comp = raw::RawCompositor::new();
-    let stream = clipleaf_core::WlBufferedStream::connect(comp.path()).unwrap();
+    let stream = clipargo_core::WlBufferedStream::connect(comp.path()).unwrap();
     let peer = comp.accept();
     peer.shutdown_write();
-    let err = err_of(clipleaf_core::WlSessionManager::initialize(stream));
+    let err = err_of(clipargo_core::WlSessionManager::initialize(stream));
     assert_eq!(err.kind(), ErrorKind::UnexpectedEof, "{err}");
     assert!(err.to_string().contains("Compositor closed"), "{err}");
 }

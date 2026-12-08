@@ -13,7 +13,7 @@ edition = "2024"
 rust-version = "1.93"
 license = "MIT OR Apache-2.0"
 authors = ["Geno Genov"]
-repository = "https://github.com/genogenov/clipleaf"
+repository = "https://github.com/genogenov/clipargo"
 
 [profile.release]
 opt-level = 3        # Already the default, but ensures maximum speed optimization

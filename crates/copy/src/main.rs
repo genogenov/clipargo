@@ -8,7 +8,7 @@ use std::{
     process::ExitCode,
 };
 
-use clipleaf_core::{
+use clipargo_core::{
     WlBufferedStream, WlSessionEvent, WlSessionManager,
     ffi::process::{Forked, detach, fork_process},
     init_logging, log_debug, log_error,
@@ -39,7 +39,7 @@ fn run() -> io::Result<()> {
             return Ok(());
         }
         Command::Version => {
-            println!("{}", clipleaf_core::version_line!());
+            println!("{}", clipargo_core::version_line!());
             return Ok(());
         }
         Command::Copy(args) => args,

@@ -9,14 +9,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clipleaf_core::{
+use clipargo_core::{
     ffi::{
         event_fd::EventFd,
         poll::{PollEvents, PollFd, poll},
     },
     log_debug, log_error, log_warn,
 };
-use clipleaf_ipc::{
+use clipargo_ipc::{
     frame::frame_reader::FrameReader,
     protocol::{
         Message, Request,

@@ -82,27 +82,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
-name = "clipleaf-copy"
+name = "clipargo-copy"
 version = "0.1.0"
 dependencies = [
- "clipleaf-core",
- "clipleaf-test-common",
+ "clipargo-core",
+ "clipargo-test-common",
 ]
 
 [[package]]
-name = "clipleaf-core"
+name = "clipargo-core"
 version = "0.1.0"
 dependencies = [
- "clipleaf-test-common",
+ "clipargo-test-common",
 ]
 
 [[package]]
-name = "clipleaf-default-gui"
+name = "clipargo-default-gui"
 version = "0.1.0"
 dependencies = [
- "clipleaf-core",
- "clipleaf-ipc",
- "clipleaf-test-common",
+ "clipargo-core",
+ "clipargo-ipc",
+ "clipargo-test-common",
  "glib-unix",
  "gtk4",
  "gtk4-layer-shell",
@@ -113,26 +113,26 @@ dependencies = [
 ]
 
 [[package]]
-name = "clipleaf-ipc"
+name = "clipargo-ipc"
 version = "0.1.0"
 dependencies = [
- "clipleaf-core",
- "clipleaf-test-common",
+ "clipargo-core",
+ "clipargo-test-common",
  "rmp-serde",
  "serde",
  "serde_bytes",
 ]
 
 [[package]]
-name = "clipleaf-paste"
+name = "clipargo-paste"
 version = "0.1.0"
 dependencies = [
- "clipleaf-core",
- "clipleaf-test-common",
+ "clipargo-core",
+ "clipargo-test-common",
 ]
 
 [[package]]
-name = "clipleaf-test-common"
+name = "clipargo-test-common"
 version = "0.1.0"
 dependencies = [
  "rustix",
@@ -141,12 +141,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "clipleafd"
+name = "clipargod"
 version = "0.1.0"
 dependencies = [
- "clipleaf-core",
- "clipleaf-ipc",
- "clipleaf-test-common",
+ "clipargo-core",
+ "clipargo-ipc",
+ "clipargo-test-common",
  "image",
  "jpeg-encoder",
  "serde",

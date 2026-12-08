@@ -7,7 +7,7 @@ use std::{
     process,
 };
 
-use clipleaf_core::{ffi::O_TMPFILE, log_debug, serve_bytes, serve_file};
+use clipargo_core::{ffi::O_TMPFILE, log_debug, serve_bytes, serve_file};
 
 // The limit of a single terminal arg. the vast majority of use cases should fit within this size.
 pub const MAX_INLINE_BYTES: usize = 128 << 10;
@@ -75,7 +75,7 @@ fn needs_fallback(e: &io::Error) -> bool {
 
 fn open_unlinked(dir: &Path) -> io::Result<File> {
     for _ in 0..5 {
-        let path = dir.join(format!(".clipleaf-{}-{:016x}", process::id(), random_suffix()));
+        let path = dir.join(format!(".clipargo-{}-{:016x}", process::id(), random_suffix()));
         match OpenOptions::new().read(true).write(true).create_new(true).mode(0o600).open(&path) {
             Ok(file) => {
                 // this uses unlink on UNIX, making the file nameless immediately after creation
@@ -105,7 +105,7 @@ mod tests {
     //! What the binary-level tests (`copy/tests/scenarios.rs`) cannot see: a wrong `O_TMPFILE`
     //! value is hidden by the fallback, and the fallback itself only runs where the filesystem
     //! lacks O_TMPFILE. Sizes, offsets, spilling and temp-dir errors are covered through the binary.
-    use clipleaf_core::ffi::O_TMPFILE;
+    use clipargo_core::ffi::O_TMPFILE;
 
     use super::*;
     use std::{

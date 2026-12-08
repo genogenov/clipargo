@@ -14,8 +14,8 @@ use std::{
     thread,
 };
 
-use clipleaf_core::{serve_bytes, serve_file};
-use clipleaf_test_common::{
+use clipargo_core::{serve_bytes, serve_file};
+use clipargo_test_common::{
     fds,
     rustix::{
         fs::{OFlags, fcntl_getfl, fcntl_setfl},
@@ -36,7 +36,7 @@ fn data(len: usize) -> Vec<u8> {
 fn unique_temp_path() -> std::path::PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     env::temp_dir().join(format!(
-        "clipleaf-fd-io-test-{}-{}",
+        "clipargo-fd-io-test-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ))

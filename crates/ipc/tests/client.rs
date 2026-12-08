@@ -9,8 +9,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clipleaf_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
-use clipleaf_ipc::{
+use clipargo_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
+use clipargo_ipc::{
     client::{Client, error::ClientError},
     protocol::{
         error::ProtocolError,
@@ -145,7 +145,7 @@ fn handshake_reply_and_event_in_one_write() {
         let (id, _) = p.recv_msg::<Hello>();
         let mut both = frame(
             id,
-            &clipleaf_ipc::protocol::handshake::HelloReply {
+            &clipargo_ipc::protocol::handshake::HelloReply {
                 version: 1,
                 features: vec![],
                 daemon: None,
@@ -604,7 +604,7 @@ fn daemon_name_is_the_hello_reply_daemon() {
         let (id, _) = p.recv_msg::<Hello>();
         p.send(
             id,
-            &clipleaf_ipc::protocol::handshake::HelloReply {
+            &clipargo_ipc::protocol::handshake::HelloReply {
                 version: 1,
                 features: vec![],
                 daemon: None,

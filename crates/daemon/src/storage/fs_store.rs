@@ -7,7 +7,7 @@ use std::{
     sync::Arc,
 };
 
-use clipleaf_core::log_debug;
+use clipargo_core::log_debug;
 
 use crate::storage::lock_file;
 
@@ -69,7 +69,7 @@ fn default_base() -> Option<PathBuf> {
 
     let result = PathBuf::from(p);
 
-    Some(result.join("clipleaf"))
+    Some(result.join("clipargo"))
 }
 
 fn fallback_base() -> Option<PathBuf> {
@@ -81,5 +81,5 @@ fn fallback_base() -> Option<PathBuf> {
     }
 
     let result = PathBuf::from(p);
-    Some(result.join(".local/state/clipleaf"))
+    Some(result.join(".local/state/clipargo"))
 }

@@ -2,7 +2,7 @@
 //! (`pick_fetch_mimes`): the best plain text, the best rich text (html, markdown), the best image,
 //! every file-list type, and the KDE cut marker whenever a file list is fetched.
 
-use clipleaf_core::{pick_best_mime, pick_fetch_mimes};
+use clipargo_core::{pick_best_mime, pick_fetch_mimes};
 
 fn fetch(offered: &[&'static str]) -> Vec<&'static str> {
     fetch_capped(offered, 10)

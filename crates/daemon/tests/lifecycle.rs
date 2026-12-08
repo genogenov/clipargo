@@ -1,4 +1,4 @@
-//! `clipleafd`'s life cycle through the real binary: how it stops on a signal (exit status, the
+//! `clipargod`'s life cycle through the real binary: how it stops on a signal (exit status, the
 //! socket, what is left on disk), what it tells systemd, the open-file limit it raises, the exit
 //! statuses of a refused start, the config file (lookup order, validation, settings applied) and a
 //! reload on SIGHUP (it restarts in place into the new config, same pid).
@@ -18,8 +18,8 @@ use std::{
     time::Duration,
 };
 
-use clipleaf_core::ffi::process_signal::{SIGHUP, SIGINT, SIGTERM};
-use clipleaf_ipc::{
+use clipargo_core::ffi::process_signal::{SIGHUP, SIGINT, SIGTERM};
+use clipargo_ipc::{
     client::Client,
     protocol::v1::models::{Clear, EntrySummary, List, ListReply},
 };
@@ -66,7 +66,7 @@ fn texts(entries: &[EntrySummary]) -> Vec<String> {
         .collect()
 }
 
-/// The `<dir>` a config file at `<dir>/clipleaf/config.toml` is looked up in.
+/// The `<dir>` a config file at `<dir>/clipargo/config.toml` is looked up in.
 fn config_dir(file: &Path) -> &Path {
     file.parent().unwrap().parent().unwrap()
 }
@@ -79,15 +79,15 @@ fn code(status: std::process::ExitStatus) -> Option<i32> {
 /// end the daemon.
 #[test]
 fn a_sighup_while_the_compositor_never_answers_does_not_end_it() {
-    use clipleaf_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
-    use clipleaf_test_common::raw::RawCompositor;
+    use clipargo_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
+    use clipargo_test_common::raw::RawCompositor;
 
     let state = StateDir::new();
     let runtime = RuntimeDir::new();
     let comp = RawCompositor::new();
     let mut command = Launch::default().command(&state, &runtime, comp.path().as_os_str());
-    let child = command.env("CLIPLEAF_LOG", "off").stderr(std::process::Stdio::null()).spawn().unwrap();
-    let mut child = clipleaf_test_common::bins::Guarded::new(child);
+    let child = command.env("CLIPARGO_LOG", "off").stderr(std::process::Stdio::null()).spawn().unwrap();
+    let mut child = clipargo_test_common::bins::Guarded::new(child);
     let mut listener = [PollFd::new(comp.listener_fd(), PollEvents::IN)];
     assert!(matches!(poll(&mut listener, Some(WAIT)), Ok(PollResult::Ready(_))), "never connected");
     let peer = comp.accept(); // and never answer its registry request
@@ -136,7 +136,7 @@ fn text_cleared_right_before_a_sigterm_is_gone_from_the_log_and_the_payload_file
     assert!(on_disk(&state, &small) && on_disk(&state, b"secret-payload-7a"));
 
     let mut c = client(&mut daemon);
-    let cleared: clipleaf_ipc::protocol::v1::models::ClearReply = c.call(&Clear { include_pinned: false }).expect("Clear");
+    let cleared: clipargo_ipc::protocol::v1::models::ClearReply = c.call(&Clear { include_pinned: false }).expect("Clear");
     assert_eq!(cleared.removed, 2);
     daemon.signal(SIGTERM);
     assert_eq!(code(daemon.wait_exit()), Some(EXIT_OK));
@@ -147,16 +147,16 @@ fn text_cleared_right_before_a_sigterm_is_gone_from_the_log_and_the_payload_file
 
 #[test]
 fn a_sigterm_while_the_compositor_never_answers_ends_it_at_once() {
-    use clipleaf_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
-    use clipleaf_test_common::raw::RawCompositor;
+    use clipargo_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
+    use clipargo_test_common::raw::RawCompositor;
     use std::os::unix::process::ExitStatusExt;
 
     let state = StateDir::new();
     let runtime = RuntimeDir::new();
     let comp = RawCompositor::new();
     let mut command = Launch::default().command(&state, &runtime, comp.path().as_os_str());
-    let child = command.env("CLIPLEAF_LOG", "off").stderr(std::process::Stdio::null()).spawn().unwrap();
-    let mut child = clipleaf_test_common::bins::Guarded::new(child);
+    let child = command.env("CLIPARGO_LOG", "off").stderr(std::process::Stdio::null()).spawn().unwrap();
+    let mut child = clipargo_test_common::bins::Guarded::new(child);
     let mut listener = [PollFd::new(comp.listener_fd(), PollEvents::IN)];
     assert!(matches!(poll(&mut listener, Some(WAIT)), Ok(PollResult::Ready(_))), "never connected");
     let peer = comp.accept(); // and never answer its registry request
@@ -208,7 +208,7 @@ fn it_tells_systemd_ready_once_started_and_stopping_on_sigterm_on_a_path_socket(
 fn it_tells_systemd_on_an_abstract_socket_too() {
     let state = StateDir::new();
     let runtime = RuntimeDir::new();
-    let name = format!("clipleafd-test-notify-{}", std::process::id());
+    let name = format!("clipargod-test-notify-{}", std::process::id());
     let socket = UnixDatagram::bind_addr(&SocketAddr::from_abstract_name(&name).unwrap()).unwrap();
     let mut daemon = Daemon::start_launch(&state, &runtime, &Launch::default().env("NOTIFY_SOCKET", format!("@{name}")));
 
@@ -303,7 +303,7 @@ fn the_first_config_file_found_is_used_and_the_others_are_never_read() {
     let valid = config_file(&state, "valid", "[history]\nlimit = 5\n");
     let invalid = config_file(&state, "invalid", "[history]\nlimit = 0\n");
     let home = state.root().join("home");
-    let home_config = home.join(".config/clipleaf/config.toml");
+    let home_config = home.join(".config/clipargo/config.toml");
     let run = |launch: Launch| code(run_to_exit(&state, &RuntimeDir::new(), &launch).0);
 
     // --config wins over everything
@@ -466,8 +466,8 @@ fn every_line_of_an_error_carries_its_journal_priority() {
     let meta = log.metadata().unwrap();
     let launch = Launch::config(&file).env("JOURNAL_STREAM", format!("{}:{}", meta.dev(), meta.ino()));
     let runtime = RuntimeDir::new();
-    let mut command = launch.command(&state, &runtime, std::ffi::OsStr::new("clipleaf-test-no-compositor"));
-    let status = command.env("CLIPLEAF_LOG", "info").stderr(log).status().unwrap();
+    let mut command = launch.command(&state, &runtime, std::ffi::OsStr::new("clipargo-test-no-compositor"));
+    let status = command.env("CLIPARGO_LOG", "info").stderr(log).status().unwrap();
     assert_eq!(code(status), Some(EXIT_CONFIG));
 
     let text = fs::read_to_string(&log_path).unwrap();

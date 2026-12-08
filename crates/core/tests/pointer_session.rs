@@ -8,15 +8,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clipleaf_core::{WlBufferedStream, WlPointerPlacement, WlPointerSession};
-use clipleaf_test_common::raw::{
+use clipargo_core::{WlBufferedStream, WlPointerPlacement, WlPointerSession};
+use clipargo_test_common::raw::{
     RawCompositor, RawPeer, all_bytes,
     proto::{DISPLAY, DISPLAY_DELETE_ID, DISPLAY_ERROR, DISPLAY_GET_REGISTRY, DISPLAY_SYNC, REGISTRY, REGISTRY_BIND},
     registry_reply,
     wire::{self, Request},
 };
 
-const NAMESPACE: &str = "clipleaf-test-probe";
+const NAMESPACE: &str = "clipargo-test-probe";
 
 // The globals of a usual compositor: two outputs, every interface the session needs.
 const OUTPUT_A: u32 = 10;

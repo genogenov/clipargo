@@ -6,8 +6,8 @@ mod helpers;
 
 use std::io::ErrorKind;
 
-use clipleaf_core::WlSessionEvent;
-use clipleaf_test_common::raw::wire;
+use clipargo_core::WlSessionEvent;
+use clipargo_test_common::raw::wire;
 use helpers::*;
 
 #[test]

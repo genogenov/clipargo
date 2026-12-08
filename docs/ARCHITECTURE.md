@@ -1,13 +1,13 @@
 # Architecture
 
-How clipleaf is built: the components, how a copy travels through them, and the engineering choices behind each part, with the reasons for them.
+How clipargo is built: the components, how a copy travels through them, and the engineering choices behind each part, with the reasons for them.
 
 - [Components](#components)
 - [Tech stack](#tech-stack)
-- [The Wayland layer](#the-wayland-layer-clipleaf-core)
+- [The Wayland layer](#the-wayland-layer-clipargo-core)
 - [Copy and paste](#copy-and-paste)
-- [The history service](#the-history-service-clipleafd)
-- [The popup](#the-popup-clipleaf-default-gui)
+- [The history service](#the-history-service-clipargod)
+- [The popup](#the-popup-clipargo-default-gui)
 - [Robustness](#robustness)
 - [Testing](#testing)
 
@@ -15,19 +15,19 @@ How clipleaf is built: the components, how a copy travels through them, and the 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/components-dark.svg">
-  <img src="diagrams/components-light.svg" alt="clipleaf-copy, clipleaf-paste, the popup and clipleafd each talk to the Wayland compositor. Your key binding runs clipleaf-default-gui-ctl, which shows the popup. The popup talks to clipleafd over an IPC socket, and clipleafd keeps the history on disk." width="900">
+  <img src="diagrams/components-light.svg" alt="clipargo-copy, clipargo-paste, the popup and clipargod each talk to the Wayland compositor. Your key binding runs clipargo-default-gui-ctl, which shows the popup. The popup talks to clipargod over an IPC socket, and clipargod keeps the history on disk." width="900">
 </picture>
 
-The green parts are clipleaf. Each program that talks to the compositor has its own Wayland connection; they share no state except through the compositor and the history service's IPC socket. Below, the history service is also called the daemon.
+The green parts are clipargo. Each program that talks to the compositor has its own Wayland connection; they share no state except through the compositor and the history service's IPC socket. Below, the history service is also called the daemon.
 
 | Crate | Binary | What it does |
 | --- | --- | --- |
-| `crates/core` (`clipleaf-core`) | | The Wayland client: socket and fd passing, message reader and writer, object routing, the clipboard, keyboard and pointer sessions, `splice`-based serving. Zero dependencies. |
-| `crates/copy` | `clipleaf-copy` | Copies stdin or its arguments to the clipboard. |
-| `crates/paste` | `clipleaf-paste` | Pastes the clipboard to stdout, or lists its types. |
-| `crates/daemon` | `clipleafd` | Records every copy, stores the history, restores entries and auto-pastes them. |
-| `crates/ipc` (`clipleaf-ipc`) | | The daemon's control protocol: framing, messages, a blocking client, search. |
-| `crates/gui` | `clipleaf-default-gui`, `clipleaf-default-gui-ctl` | The popup and the command your key binding runs. |
+| `crates/core` (`clipargo-core`) | | The Wayland client: socket and fd passing, message reader and writer, object routing, the clipboard, keyboard and pointer sessions, `splice`-based serving. Zero dependencies. |
+| `crates/copy` | `clipargo-copy` | Copies stdin or its arguments to the clipboard. |
+| `crates/paste` | `clipargo-paste` | Pastes the clipboard to stdout, or lists its types. |
+| `crates/daemon` | `clipargod` | Records every copy, stores the history, restores entries and auto-pastes them. |
+| `crates/ipc` (`clipargo-ipc`) | | The daemon's control protocol: framing, messages, a blocking client, search. |
+| `crates/gui` | `clipargo-default-gui`, `clipargo-default-gui-ctl` | The popup and the command your key binding runs. |
 | `crates/tests-common` | | Test only: a Wayland test compositor, a scripted protocol peer and process helpers. |
 | `bench/` | | `bench.sh`, the benchmark behind [BENCHMARKS.md](../BENCHMARKS.md). |
 
@@ -36,7 +36,7 @@ The green parts are clipleaf. Each program that talks to the compositor has its 
 | Layer | Choice |
 | --- | --- |
 | Language | Rust 2024 edition, stable toolchain |
-| Wayland | Own client in `clipleaf-core`, hand-written `extern "C"` bindings, `std` only, see [below](#the-wayland-layer-clipleaf-core) |
+| Wayland | Own client in `clipargo-core`, hand-written `extern "C"` bindings, `std` only, see [below](#the-wayland-layer-clipargo-core) |
 | Protocols | `ext-data-control-v1` (with `zwlr-data-control-v1` fallback), `zwp-virtual-keyboard-v1`, `zwlr-foreign-toplevel-management-v1`, `zwlr-layer-shell-v1`, `wp-viewporter` |
 | Storage | Own write-ahead log (WAL) + payload files, see [Storage](#storage) |
 | Hashing | XXH3 (`xxhash-rust`): 128-bit for duplicates, 64-bit salted for WAL checksums |
@@ -46,26 +46,26 @@ The green parts are clipleaf. Each program that talks to the compositor has its 
 | Popup | GTK 4.18+ and gtk4-layer-shell (`gtk4-rs`), no libadwaita |
 | Service | systemd user unit, `Type=notify` with an own `sd_notify` |
 
-## The Wayland layer (`clipleaf-core`)
+## The Wayland layer (`clipargo-core`)
 
-Most Wayland programs use libwayland, a C library. clipleaf speaks the wire protocol itself:
+Most Wayland programs use libwayland, a C library. clipargo speaks the wire protocol itself:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/wayland-layers-dark.svg">
-  <img src="diagrams/wayland-layers-light.svg" alt="The layers of clipleaf-core, from the programs down to the compositor: sessions, protocol objects, router, messages, buffered stream, Unix socket." width="900">
+  <img src="diagrams/wayland-layers-light.svg" alt="The layers of clipargo-core, from the programs down to the compositor: sessions, protocol objects, router, messages, buffered stream, Unix socket." width="900">
 </picture>
 
 - **Wire format by hand.** A Wayland message is an object id, a size and an opcode, then 32-bit arguments; strings and arrays are length-prefixed and padded to 4 bytes; file descriptors travel next to the bytes as `SCM_RIGHTS` ancillary data. fds arrive with the bytes of the `sendmsg` that carried them, which need not line up with message boundaries, so the reader queues them in order and hands each to the message that takes it.
 - **One `sendmsg` per loop iteration.** Requests queue in a 4 KiB write buffer and go out together, in one `sendmsg` unless the buffer fills or 28 fds are queued. In the daemon, writes are non-blocking: an unsent tail is kept, the loop waits for `POLLOUT`, and a full buffer means the compositor stopped reading, which ends the session with an error instead of a hang.
 - **Object routing with slots.** Client-created and compositor-created ids live in separate tables; destroyed objects become `Destroyed` slots, so late events for them (normal in Wayland) are recognized and dropped, while an event for an id that was never announced is an error.
-- **`unsafe` stays in a few named places.** The bindings live in `ffi/`. The `unsafe` blocks are the calls that pass raw pointers or fds (`sendmsg`/`recvmsg` in `unix_fd_stream.rs`, `splice`/`fcntl` in `fd_io.rs`, `fork` in `clipleaf-copy`), two buffer writes in `wl_message_writer.rs` right after their bounds check, and two environment variables the popup sets at startup. In `clipleaf-core` each block has a `SAFETY` comment, which `clippy::undocumented_unsafe_blocks` enforces; `clipleafd` and `clipleaf-ipc` are `#![forbid(unsafe_code)]`. Architecture constants (`O_TMPFILE`, `SOL_SOCKET`, `O_NONBLOCK`, ...) differ between architectures and are defined per target; CI type-checks 8 targets, including big-endian s390x and sparc64.
+- **`unsafe` stays in a few named places.** The bindings live in `ffi/`. The `unsafe` blocks are the calls that pass raw pointers or fds (`sendmsg`/`recvmsg` in `unix_fd_stream.rs`, `splice`/`fcntl` in `fd_io.rs`, `fork` in `clipargo-copy`), two buffer writes in `wl_message_writer.rs` right after their bounds check, and two environment variables the popup sets at startup. In `clipargo-core` each block has a `SAFETY` comment, which `clippy::undocumented_unsafe_blocks` enforces; `clipargod` and `clipargo-ipc` are `#![forbid(unsafe_code)]`. Architecture constants (`O_TMPFILE`, `SOL_SOCKET`, `O_NONBLOCK`, ...) differ between architectures and are defined per target; CI type-checks 8 targets, including big-endian s390x and sparc64.
 - **ext first, zwlr as fallback.** `ext_data_control_manager_v1` is the standard; its wlroots predecessor `zwlr_data_control_manager_v1` has the same requests and events, so the same objects serve both. Only the interface names differ, and the primary selection needs zwlr version 2.
 
 ## Copy and paste
 
 ```mermaid
 sequenceDiagram
-    participant U as clipleaf-copy
+    participant U as clipargo-copy
     participant C as Compositor
     participant A as App that pastes
     U->>U: read stdin, up to 128 KiB in memory, beyond that an unnamed temp file
@@ -78,13 +78,13 @@ sequenceDiagram
     C-->>U: cancelled when something else is copied, the child exits
 ```
 
-- **Fork only after the compositor confirms.** The parent returns once the selection is really set, so `clipleaf-copy x && clipleaf-paste` always sees `x`. The child calls `setsid`, moves to `/`, and points stdio at `/dev/null`, so it survives its terminal closing and never holds a `$(clipleaf-copy x)` open.
+- **Fork only after the compositor confirms.** The parent returns once the selection is really set, so `clipargo-copy x && clipargo-paste` always sees `x`. The child calls `setsid`, moves to `/`, and points stdio at `/dev/null`, so it survives its terminal closing and never holds a `$(clipargo-copy x)` open.
 - **Bounded memory.** Input over 128 KiB goes to an `O_TMPFILE` file (or a created and immediately unlinked one where the filesystem lacks `O_TMPFILE`). The file has no name, so nothing is left behind even if the process is killed, and the process that keeps a 100 MiB copy available stays at about 1 MiB of its own memory.
-- **Where the temp file lives.** It goes to `$TMPDIR`, or `/tmp` when that isn't set. Where `/tmp` is a tmpfs, files live in RAM and swap: there a large copy still uses memory, held by the kernel rather than by the process. On a disk-backed directory the data sits in the page cache instead, which the kernel can drop and read back when memory is short. For very large copies, point it at a disk: `clipleaf-copy --temp-dir ~/.cache < big.iso`. With `clipleafd` running, the entry is also stored in its history under `$XDG_STATE_HOME`, on disk.
-- **Zero-copy serving.** A large payload is moved to the paster's pipe with `splice`: the kernel passes page references instead of copying bytes through clipleaf. It is done in two stages, file into a private pipe, then that pipe into the paster's, so the page-cache lookup of the next chunk overlaps with the paster draining the previous one (on tmpfs about 20% faster for 100 MiB than a direct splice, which keeps the paster's pipe locked during the lookup; on ext4 the two are even). Pipes are grown from 64 KiB to 1 MiB first, so each call moves more.
+- **Where the temp file lives.** It goes to `$TMPDIR`, or `/tmp` when that isn't set. Where `/tmp` is a tmpfs, files live in RAM and swap: there a large copy still uses memory, held by the kernel rather than by the process. On a disk-backed directory the data sits in the page cache instead, which the kernel can drop and read back when memory is short. For very large copies, point it at a disk: `clipargo-copy --temp-dir ~/.cache < big.iso`. With `clipargod` running, the entry is also stored in its history under `$XDG_STATE_HOME`, on disk.
+- **Zero-copy serving.** A large payload is moved to the paster's pipe with `splice`: the kernel passes page references instead of copying bytes through clipargo. It is done in two stages, file into a private pipe, then that pipe into the paster's, so the page-cache lookup of the next chunk overlaps with the paster draining the previous one (on tmpfs about 20% faster for 100 MiB than a direct splice, which keeps the paster's pipe locked during the lookup; on ext4 the two are even). Pipes are grown from 64 KiB to 1 MiB first, so each call moves more.
 - **Paste** asks for one type, grows its receive pipe to 1 MiB and copies it to stdout with `std::io::copy`, which on Linux uses `splice`, `sendfile` or `copy_file_range` where the destination allows.
 
-## The history service (`clipleafd`)
+## The history service (`clipargod`)
 
 ### Threads
 
@@ -153,7 +153,7 @@ sequenceDiagram
 
 ### Storage
 
-The index lives in memory, but only as a preview of each entry, its thumbnail and some metadata; the disk holds a write-ahead log (WAL), `wal.log`, and payload files under `$XDG_STATE_HOME/clipleaf` (directories `0700`, files `0600`).
+The index lives in memory, but only as a preview of each entry, its thumbnail and some metadata; the disk holds a write-ahead log (WAL), `wal.log`, and payload files under `$XDG_STATE_HOME/clipargo` (directories `0700`, files `0600`).
 
 - **Small types inline, large ones in files.** A type up to 5 KiB (`storage.inline_max_bytes`) is stored in its WAL record. A larger one goes to `payloads/<id>.<n>` and keeps a head in memory: the first 5 KiB of text or a file list, or a thumbnail for an image. The history service stays at 0.7 MiB of its own memory with 100 entries, and serving a 100 MiB entry doesn't raise it.
 - **The WAL:** an append-only file of records: length, type, body and an XXH3 checksum salted per file generation (so a stale record from an older file never verifies). Integers are explicit little-endian, so big-endian machines read the same files. At startup it is replayed into memory. The log is cut at the first record that fails its length or checksum check (normally a torn tail), unknown record types are skipped, and payload files with no live entry are swept.
@@ -163,11 +163,11 @@ The index lives in memory, but only as a preview of each entry, its thumbnail an
 
 ### Restoring and serving
 
-When the app that owned the clipboard exits, or the user picks an entry, the daemon offers the entry itself: every stored type, the text under every common text name, and a private marker type so it recognizes its own offer. Pastes are served by a pool of 4 workers with the same two-stage `splice` as `clipleaf-copy`, with a stall timeout so a paster that stops reading can't hold a worker. Restore on clear brings back the newest history entry whenever the selection becomes empty. If the copy that was just cleared is still being read, it first waits for that read to finish, and a new copy from an app cancels the pending restore.
+When the app that owned the clipboard exits, or the user picks an entry, the daemon offers the entry itself: every stored type, the text under every common text name, and a private marker type so it recognizes its own offer. Pastes are served by a pool of 4 workers with the same two-stage `splice` as `clipargo-copy`, with a stall timeout so a paster that stops reading can't hold a worker. Restore on clear brings back the newest history entry whenever the selection becomes empty. If the copy that was just cleared is still being read, it first waits for that read to finish, and a new copy from an app cancels the pending restore.
 
 ### IPC
 
-- `$XDG_RUNTIME_DIR/clipleaf/daemon.sock` in a `0700` directory, one instance enforced with `flock`.
+- `$XDG_RUNTIME_DIR/clipargo/daemon.sock` in a `0700` directory, one instance enforced with `flock`.
 - Frames: a 12-byte header (body length, message category and index, two reserved bytes sent as 0, request id; 0 for pushed events) and a MessagePack body with named fields, so either side can add fields without breaking the other. Entries travel as previews (at most the first 8 KiB, 5 KiB by default, of each text or file-list type) and, on request, image thumbnails. A restore names the entry by id, and the daemon then serves its data to the pasting app itself; a paste only types the shortcut. The full specification is in [PROTOCOL.md](PROTOCOL.md).
 - Clients subscribe to changes (added, updated, removed, cleared, selection changed). The daemon queues at most 1024 changes per subscriber and stops encoding while 1 MiB of its output is unsent. A subscriber that falls behind gets one `Cleared` in place of what it missed and re-lists, so a slow client never grows the daemon's memory.
 
@@ -176,7 +176,7 @@ When the app that owned the clipboard exits, or the user picks an entry, the dae
 ```mermaid
 sequenceDiagram
     participant G as Popup
-    participant D as clipleafd
+    participant D as clipargod
     participant C as Compositor
     participant A as Focused app
     G->>D: Restore id
@@ -204,20 +204,20 @@ sequenceDiagram
 
 `systemctl --user reload` (or `SIGHUP`) waits 1.5 s for more signals, then checks the new config. A broken one is logged and the daemon keeps running; a good one makes it shut down cleanly and `exec` itself, so the PID stays. The signal handler only sets a flag and writes to an eventfd, so shutdown runs in the loop: IPC stops first, then the WAL is synced (and compacted if a delete is pending). Readiness goes to systemd over `NOTIFY_SOCKET` without libsystemd.
 
-## The popup (`clipleaf-default-gui`)
+## The popup (`clipargo-default-gui`)
 
 ```mermaid
 flowchart LR
-    key["Key binding"] --> ctl["clipleaf-default-gui-ctl toggle"]
+    key["Key binding"] --> ctl["clipargo-default-gui-ctl toggle"]
     ctl -->|"gui.sock"| gtk
-    subgraph popup["clipleaf-default-gui"]
+    subgraph popup["clipargo-default-gui"]
         gtk["GTK main thread<br>list, search, preview"]
         worker["Daemon client thread<br>blocking IPC"]
         ptr["Pointer session<br>own Wayland connection"]
         gtk <-->|"bounded channels<br>eventfd into the GLib loop"| worker
         gtk --> ptr
     end
-    worker <-->|"IPC"| daemon["clipleafd"]
+    worker <-->|"IPC"| daemon["clipargod"]
 ```
 
 - **Resident and hidden.** It starts once and keeps the history in sync through the daemon's change events, so showing it is only presenting a window that is already built: about 7 ms from the key binding to the first frame ([measured](../BENCHMARKS.md)). At startup it draws itself once invisibly, so even the first open is warm.

@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use clipleaf_ipc::preview::decode_utf8;
+use clipargo_ipc::preview::decode_utf8;
 
 #[test]
 fn a_head_cut_mid_character_drops_the_half_and_invalid_bytes_are_replaced() {

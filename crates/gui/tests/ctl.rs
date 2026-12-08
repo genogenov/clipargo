@@ -1,4 +1,4 @@
-//! `clipleaf-default-gui-ctl` against a fake GUI: the test binds gui.sock in a private runtime dir
+//! `clipargo-default-gui-ctl` against a fake GUI: the test binds gui.sock in a private runtime dir
 //! and serves one connection. No test here reaches the "GUI not running → start it" path: the ctl
 //! runs from a private dir without a GUI binary next to it (see `IsolatedCtl`).
 

@@ -1,4 +1,4 @@
-use clipleaf_ipc::search::MatchMode;
+use clipargo_ipc::search::MatchMode;
 
 use super::schema::{Bounded, Config, Position, Renderer, RowLimits};
 

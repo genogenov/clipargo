@@ -8,8 +8,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clipleaf_core::{KEYMAP_FORMAT_XKB_V1, KeyState, KeyStep, WlInputSession, WlInputSessionEvent, WlSessionManager, log_debug, log_error, log_info};
-use clipleaf_ipc::protocol::{
+use clipargo_core::{KEYMAP_FORMAT_XKB_V1, KeyState, KeyStep, WlInputSession, WlInputSessionEvent, WlSessionManager, log_debug, log_error, log_info};
+use clipargo_ipc::protocol::{
     handshake::{ErrorCode, ErrorReply},
     v1::models::{Paste, PasteReply, SentShortcut, Shortcut},
 };

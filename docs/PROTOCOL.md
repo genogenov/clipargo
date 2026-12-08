@@ -1,16 +1,16 @@
-# clipleaf IPC protocol, version 1
+# clipargo IPC protocol, version 1
 
-How clients talk to `clipleafd`, the history service (called the daemon below): the background program that records copies and keeps the history.
-The reference implementation is the `clipleaf-ipc` crate: frame layout in
+How clients talk to `clipargod`, the history service (called the daemon below): the background program that records copies and keeps the history.
+The reference implementation is the `clipargo-ipc` crate: frame layout in
 [`src/protocol/header.rs`](../crates/ipc/src/protocol/header.rs), message bodies in
 [`src/protocol/v1/models.rs`](../crates/ipc/src/protocol/v1/models.rs) and
 [`src/protocol/handshake.rs`](../crates/ipc/src/protocol/handshake.rs).
 
-Status: **draft**. Version 1 is not frozen until the first release that ships `clipleafd`.
+Status: **draft**. Version 1 is not frozen until the first release that ships `clipargod`.
 
 ## 1. Transport
 
-- A Unix stream socket at `$XDG_RUNTIME_DIR/clipleaf/daemon.sock`.
+- A Unix stream socket at `$XDG_RUNTIME_DIR/clipargo/daemon.sock`.
   If `XDG_RUNTIME_DIR` is unset, empty or relative, neither side uses a fallback path:
   both report an error.
 - The daemon limits the number of open connections. A connection over the limit is accepted
@@ -157,7 +157,7 @@ HelloReply { version: u32, features: [string] = [], daemon: string? }
   the client offered that the daemon also supports.
   Version 1 defines `paste`: the daemon implements the `Paste` request. Whether a paste is
   possible right now is answered per request.
-- `daemon` is a free-form string such as `"clipleafd 0.1.0"`, for diagnostics only.
+- `daemon` is a free-form string such as `"clipargod 0.1.0"`, for diagnostics only.
 
 ### Request ids
 
@@ -213,7 +213,7 @@ ListReply { entries: [EntrySummary], total: u64, remaining: u64 }
   `unavailable` to any `query`.
 - Matching: both sides fold case per character as `lower(upper(c))` (Unicode simple case
   folding: σ/ς/Σ, s/ſ/S, k/K/K-sign match), with no full folding (ß ≠ ss) and no
-  normalization (é ≠ e + U+0301). `clipleaf_ipc::search` is the reference implementation; a
+  normalization (é ≠ e + U+0301). `clipargo_ipc::search` is the reference implementation; a
   client filtering previews locally uses it so its results agree with the daemon's.
 - `thumbs`: include thumbnail image bytes (`thumb.data`). Without it, `thumb` still
   carries the state and dimensions.

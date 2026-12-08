@@ -28,7 +28,7 @@ fn big(len: usize, seed: u8) -> Vec<u8> {
 }
 
 fn marker_of(source: &Source) -> &str {
-    source.mimes.iter().find(|m| m.starts_with("x-clipleaf/")).expect("a marker")
+    source.mimes.iter().find(|m| m.starts_with("x-clipargo/")).expect("a marker")
 }
 
 #[test]
@@ -47,7 +47,7 @@ fn a_cleared_clipboard_gets_the_newest_entry_back_with_every_stored_type() {
     assert_eq!(source.mimes[..6], expected[..], "{:?}", source.mimes);
     assert_eq!(source.mimes.len(), 7, "{:?}", source.mimes);
     let marker = &source.mimes[6];
-    let nonce = marker.strip_prefix("x-clipleaf/").expect("the marker");
+    let nonce = marker.strip_prefix("x-clipargo/").expect("the marker");
     assert!(nonce.len() == 8 && nonce.bytes().all(|b| b.is_ascii_hexdigit()), "{marker}");
 
     // Every text name gets the text, byte-exact; the image comes from its payload file.
@@ -237,10 +237,10 @@ fn a_paste_that_arrives_with_the_echo_of_our_own_selection_is_served() {
         &[
             offer(own, &mimes),
             selection(own),
-            clipleaf_test_common::raw::wire::msg(
+            clipargo_test_common::raw::wire::msg(
                 source.id,
-                clipleaf_test_common::raw::proto::SOURCE_SEND,
-                &clipleaf_test_common::raw::wire::string(UTF8.as_bytes()),
+                clipargo_test_common::raw::proto::SOURCE_SEND,
+                &clipargo_test_common::raw::wire::string(UTF8.as_bytes()),
             ),
         ],
         &[std::os::fd::AsFd::as_fd(&tx)],

@@ -28,7 +28,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use clipleaf_core::{
+use clipargo_core::{
     ContentKind, WlBufferedStream, WlSessionEvent, WlSessionManager,
     ffi::{
         event_fd::EventFd,
@@ -38,7 +38,7 @@ use clipleaf_core::{
     },
     init_logging, install_panic_logger, log_debug, log_error, log_info, log_warn, pick_fetch_mimes,
 };
-use clipleaf_ipc::protocol::{
+use clipargo_ipc::protocol::{
     handshake::{ErrorCode, ErrorReply},
     v1::models::Restore,
 };
@@ -441,7 +441,7 @@ impl Daemon {
     }
 }
 
-const USAGE: &str = "usage: clipleafd [--config <path>] [-h | --help] [-V | --version]";
+const USAGE: &str = "usage: clipargod [--config <path>] [-h | --help] [-V | --version]";
 
 fn main() -> ExitCode {
     init_logging();
@@ -461,7 +461,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Err(ArgsExit::Version) => {
-            println!("{}", clipleaf_core::version_line!());
+            println!("{}", clipargo_core::version_line!());
             return ExitCode::SUCCESS;
         }
         Err(ArgsExit::Usage(e)) => {

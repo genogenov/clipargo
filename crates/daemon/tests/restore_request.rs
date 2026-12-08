@@ -6,7 +6,7 @@
 
 mod common;
 
-use clipleaf_ipc::{
+use clipargo_ipc::{
     client::{Client, error::ClientError},
     protocol::{
         handshake::ErrorCode,
@@ -63,7 +63,7 @@ fn a_restored_entry_is_offered_with_every_stored_type_and_is_listed_first_once_t
     let mut expected: Vec<&str> = vec![PNG];
     expected.extend(TEXT_NAMES);
     assert_eq!(source.mimes[..6], expected[..], "{:?}", source.mimes);
-    assert!(source.mimes[6].starts_with("x-clipleaf/"), "{:?}", source.mimes);
+    assert!(source.mimes[6].starts_with("x-clipargo/"), "{:?}", source.mimes);
     assert_eq!(daemon.paste(source.id, b"UTF8_STRING"), b"older text");
     assert!(daemon.paste(source.id, PNG.as_bytes()) == image, "image bytes differ");
 

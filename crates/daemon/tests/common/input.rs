@@ -13,8 +13,8 @@ use std::{
     time::Duration,
 };
 
-use clipleaf_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
-use clipleaf_test_common::raw::{
+use clipargo_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
+use clipargo_test_common::raw::{
     self, RawPeer,
     proto::*,
     wire::{self, Request},
@@ -135,7 +135,7 @@ impl InputPeer {
     pub fn send_keymap(&self, keymap: &[u8]) {
         static N: AtomicU32 = AtomicU32::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("clipleaf-keymap-{}-{n}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("clipargo-keymap-{}-{n}", std::process::id()));
         let mut file = fs::File::options().read(true).write(true).create_new(true).open(&path).unwrap();
         fs::remove_file(&path).unwrap();
         file.write_all(keymap).unwrap();
@@ -260,9 +260,9 @@ impl InputPeer {
 
     pub fn next(&mut self, what: &str) -> Request {
         if self.queue.is_empty() {
-            assert!(self.readable(WAIT), "no {what} from clipleafd");
+            assert!(self.readable(WAIT), "no {what} from clipargod");
             let batches = self.peer.recv_batches();
-            assert!(!batches.is_empty(), "clipleafd closed its input connection");
+            assert!(!batches.is_empty(), "clipargod closed its input connection");
             for batch in batches {
                 self.fds.extend(batch.fds);
                 self.queue.extend(wire::parse(&batch.bytes));

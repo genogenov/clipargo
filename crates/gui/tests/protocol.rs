@@ -2,7 +2,7 @@
 
 use std::{ffi::OsString, io::ErrorKind, path::PathBuf};
 
-use clipleaf_default_gui::{GuiCommand, GuiResponse, socket_path};
+use clipargo_default_gui::{GuiCommand, GuiResponse, socket_path};
 
 #[test]
 fn commands_round_trip() {
@@ -35,7 +35,7 @@ fn responses_round_trip() {
 fn socket_path_is_under_an_absolute_runtime_dir() {
     assert_eq!(
         socket_path(Some(OsString::from("/run/user/1000"))).unwrap(),
-        PathBuf::from("/run/user/1000/clipleaf-default-gui/gui.sock")
+        PathBuf::from("/run/user/1000/clipargo-default-gui/gui.sock")
     );
     for dir in [None, Some(OsString::from("run/user/1000")), Some(OsString::new())] {
         let err = socket_path(dir.clone()).expect_err(&format!("{dir:?} must be rejected"));

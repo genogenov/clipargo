@@ -1,6 +1,6 @@
-//! Client and wire types for the clipleaf daemon IPC.
+//! Client and wire types for the clipargo daemon IPC.
 //!
-//! Protocol specification: <https://github.com/genogenov/clipleaf/blob/main/docs/PROTOCOL.md>
+//! Protocol specification: <https://github.com/genogenov/clipargo/blob/main/docs/PROTOCOL.md>
 
 #![forbid(unsafe_code)]
 
@@ -13,7 +13,7 @@ pub mod preview;
 pub mod protocol;
 pub mod search;
 
-pub const RELATIVE_SOCKET_PATH: &str = "clipleaf/daemon.sock";
+pub const RELATIVE_SOCKET_PATH: &str = "clipargo/daemon.sock";
 
 pub fn default_socket_path() -> io::Result<PathBuf> {
     socket_path(env::var_os("XDG_RUNTIME_DIR"))

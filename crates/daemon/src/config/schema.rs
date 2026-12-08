@@ -4,7 +4,7 @@ use serde::Deserialize;
 
 use super::defaults::DEFAULT_TERMINALS;
 
-/// clipleafd's settings. Every key is optional: the defaults are the built-in behaviour. A typo or
+/// clipargod's settings. Every key is optional: the defaults are the built-in behaviour. A typo or
 /// a bad value refuses to start - a fallback `limit` would evict entries for good on the next copy.
 #[derive(Deserialize, Default, Debug, Clone)]
 #[serde(default, deny_unknown_fields)]

@@ -1,5 +1,5 @@
 [package]
-name = "clipleaf-copy"
+name = "clipargo-copy"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,7 +8,7 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
-clipleaf-core = { path = "../core" }
+clipargo-core = { path = "../core" }
 
 [dev-dependencies]
-clipleaf-test-common = { path = "../tests-common" }
+clipargo-test-common = { path = "../tests-common" }

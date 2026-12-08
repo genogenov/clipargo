@@ -1,9 +1,9 @@
 //! The test compositor: a wayland-server (pure-Rust backend) relay that speaks just enough
-//! ext-data-control-v1 for clipleaf, run on its own thread. [`compositor`] is the one place
+//! ext-data-control-v1 for clipargo, run on its own thread. [`compositor`] is the one place
 //! tests get a compositor from.
 //!
 //! Tests wait on [`Note`]s (blocking channel receives), never on a clock. Dropping the
-//! [`TestCompositor`] closes every client socket, so a detached `clipleaf-copy` sees EOF and exits.
+//! [`TestCompositor`] closes every client socket, so a detached `clipargo-copy` sees EOF and exits.
 
 use std::{
     ffi::OsStr,
@@ -164,7 +164,7 @@ pub(crate) mod relay {
 
     impl Dispatch<WlSeat, ()> for State {
         fn request(_: &mut Self, _: &Client, _: &WlSeat, _: wl_seat::Request, _: &(), _: &DisplayHandle, _: &mut DataInit<'_, Self>) {
-            // get_pointer/keyboard/touch are never used by clipleaf; release is a destructor.
+            // get_pointer/keyboard/touch are never used by clipargo; release is a destructor.
         }
     }
 
@@ -360,7 +360,7 @@ impl TestCompositor {
         let parent = std::env::temp_dir();
         let runtime_dir = loop {
             let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-            let dir = parent.join(format!("clipleaf-wl-{}-{n}", std::process::id()));
+            let dir = parent.join(format!("clipargo-wl-{}-{n}", std::process::id()));
             match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
                 Ok(()) => break dir,
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,

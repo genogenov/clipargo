@@ -6,13 +6,13 @@ use std::{
     },
 };
 
-use clipleaf_core::{
+use clipargo_core::{
     ContentKind,
     ffi::event_fd::EventFd,
     log_error,
     mime_types::{GNOME_COPIED_FILES, KDE_CUT_MARKER},
 };
-use clipleaf_ipc::protocol::{
+use clipargo_ipc::protocol::{
     handshake::{ErrorCode, ErrorReply, Hello, HelloReply},
     v1::models::{
         Added, Clear, Delete, EntrySummary, Event, EventSelection, FileOp, Kind, List, ListReply, Paste, Pin, Removed, Restore, SelectionChanged,
@@ -88,7 +88,7 @@ impl RequestMessageHandler for HandlerV1 {
         Ok(HelloReply {
             version: SUPPORTED_VERSION,
             features: msg.features.into_iter().filter(|f| FEATURES.contains(&f.as_str())).collect(),
-            daemon: Some(clipleaf_core::version_line!()),
+            daemon: Some(clipargo_core::version_line!()),
         })
     }
 
@@ -261,7 +261,7 @@ pub fn build_summary(item: &Item, include_thumb: bool) -> EntrySummary {
         let thumb = match (content_kind, &t.meta) {
             (Some(ContentKind::Image), Some(TypeMeta::ThumbNail(Some(thumb)))) => Some(Thumb {
                 data: include_thumb.then(|| thumb.jpeg.to_vec()),
-                state: clipleaf_ipc::protocol::v1::models::ThumbState::Ready,
+                state: clipargo_ipc::protocol::v1::models::ThumbState::Ready,
                 format: Some("image/jpeg".to_string()),
                 width: Some(thumb.width as u32),
                 height: Some(thumb.height as u32),
@@ -271,7 +271,7 @@ pub fn build_summary(item: &Item, include_thumb: bool) -> EntrySummary {
                 has_alpha: Some(thumb.has_alpha),
             }),
             (Some(ContentKind::Image), Some(TypeMeta::ThumbNail(None))) => Some(Thumb {
-                state: clipleaf_ipc::protocol::v1::models::ThumbState::Unavailable,
+                state: clipargo_ipc::protocol::v1::models::ThumbState::Unavailable,
                 format: None,
                 width: None,
                 height: None,
@@ -282,7 +282,7 @@ pub fn build_summary(item: &Item, include_thumb: bool) -> EntrySummary {
                 data: None,
             }),
             (Some(ContentKind::Image), None) => Some(Thumb {
-                state: clipleaf_ipc::protocol::v1::models::ThumbState::Pending,
+                state: clipargo_ipc::protocol::v1::models::ThumbState::Pending,
                 format: None,
                 width: None,
                 height: None,

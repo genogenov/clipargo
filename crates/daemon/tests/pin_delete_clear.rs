@@ -1,4 +1,4 @@
-//! `Pin`, `Delete` and `Clear` through the real `clipleafd` binary (PROTOCOL.md §6): what `List`
+//! `Pin`, `Delete` and `Clear` through the real `clipargod` binary (PROTOCOL.md §6): what `List`
 //! and the events show once the reply arrives, what the WAL keeps across a restart, eviction with
 //! pinned entries, and the clipboard when the entry it holds is removed.
 //!
@@ -8,7 +8,7 @@
 
 mod common;
 
-use clipleaf_ipc::{
+use clipargo_ipc::{
     client::{Client, error::ClientError},
     protocol::{
         handshake::ErrorCode,

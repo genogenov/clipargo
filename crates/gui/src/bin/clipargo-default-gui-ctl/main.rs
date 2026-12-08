@@ -10,8 +10,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clipleaf_core::{init_logging, log_debug, log_error};
-use clipleaf_default_gui::{EXE_NAME, GUI_CONTROL_MAX_LINE_LEN, GuiCommand, GuiControlError, GuiResponse, default_socket_path};
+use clipargo_core::{init_logging, log_debug, log_error};
+use clipargo_default_gui::{EXE_NAME, GUI_CONTROL_MAX_LINE_LEN, GuiCommand, GuiControlError, GuiResponse, default_socket_path};
 
 use crate::args::{ArgCommand, CtlArgs};
 
@@ -27,7 +27,7 @@ pub fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Ok(ArgCommand::Version) => {
-            println!("{}", clipleaf_core::version_line!());
+            println!("{}", clipargo_core::version_line!());
             return ExitCode::SUCCESS;
         }
         Ok(ArgCommand::Cmd(args)) => args,

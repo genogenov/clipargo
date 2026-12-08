@@ -1,4 +1,4 @@
-use clipleaf_ipc::file_list::paths;
+use clipargo_ipc::file_list::paths;
 
 #[test]
 fn paths_skip_comments_and_markers_and_decode_names() {

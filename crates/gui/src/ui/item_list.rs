@@ -4,7 +4,7 @@ use std::{
     rc::{Rc, Weak},
 };
 
-use clipleaf_ipc::{
+use clipargo_ipc::{
     protocol::v1::models::{Kind, TypeSummary},
     search::{MatchMode, Query, QueryChange},
 };
@@ -549,7 +549,7 @@ fn history_item(boxed: &glib::BoxedAnyObject) -> Ref<'_, HistoryItem> {
 mod tests {
     //! The list's model state after each operation: the store, the page window, the selection and
     //! the footer. Needs a display: GTK runs on one thread of its own, initialized once, and each
-    //! test runs there. Skipped unless CLIPLEAF_GTK_TEST_DISPLAY is set (CI, `gtk-tests.sh`, which
+    //! test runs there. Skipped unless CLIPARGO_GTK_TEST_DISPLAY is set (CI, `gtk-tests.sh`, which
     //! start a private headless sway), so a plain `cargo test` never touches the desktop session.
     //! With it set, a GTK that can't initialize fails the test. Rows that grow in over frames
     //! (`RowStagger`) need frames, so only state that doesn't depend on ticks is checked.
@@ -560,7 +560,7 @@ mod tests {
         thread,
     };
 
-    use clipleaf_ipc::protocol::v1::models::{EntrySummary, Kind, TypeSummary};
+    use clipargo_ipc::protocol::v1::models::{EntrySummary, Kind, TypeSummary};
     use gtk4::prelude::{ButtonExt, WidgetExt};
 
     use super::*;
@@ -592,11 +592,11 @@ mod tests {
 
     /// Runs `f` on the GTK thread and re-raises its panic here.
     fn gtk_test(f: impl FnOnce() + Send + UnwindSafe + 'static) {
-        if std::env::var_os("CLIPLEAF_GTK_TEST_DISPLAY").is_none() {
-            eprintln!("skipped: CLIPLEAF_GTK_TEST_DISPLAY is not set (see gtk-tests.sh)");
+        if std::env::var_os("CLIPARGO_GTK_TEST_DISPLAY").is_none() {
+            eprintln!("skipped: CLIPARGO_GTK_TEST_DISPLAY is not set (see gtk-tests.sh)");
             return;
         }
-        let gtk = gtk_thread().expect("CLIPLEAF_GTK_TEST_DISPLAY is set, but GTK can't initialize");
+        let gtk = gtk_thread().expect("CLIPARGO_GTK_TEST_DISPLAY is set, but GTK can't initialize");
         let (tx, rx) = mpsc::sync_channel(1);
         gtk.send(Box::new(move || {
             let _ = tx.send(panic::catch_unwind(f));

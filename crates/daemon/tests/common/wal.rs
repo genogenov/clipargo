@@ -15,7 +15,7 @@
 
 use xxhash_rust::xxh3::{xxh3_64, xxh3_64_with_seed};
 
-pub const IDENTIFIER: &[u8; 14] = b"CLIPLEAF WAL\0\0";
+pub const IDENTIFIER: &[u8; 14] = b"CLIPARGO WAL\0\0";
 pub const HEADER_LEN: usize = 40;
 pub const INSERT: u8 = 1;
 pub const DELETE: u8 = 2;

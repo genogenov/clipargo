@@ -1,7 +1,7 @@
-//! Case-insensitive search over entry previews (`clipleaf_ipc::search`): the fold every client and
+//! Case-insensitive search over entry previews (`clipargo_ipc::search`): the fold every client and
 //! the daemon share, the text an entry is searched by, and how a query matches and changes.
 
-use clipleaf_ipc::{
+use clipargo_ipc::{
     protocol::v1::models::{EntrySummary, Kind, TypeSummary},
     search::{MatchMode, Query, QueryChange, fold_into, search_text},
 };

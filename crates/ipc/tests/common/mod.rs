@@ -1,4 +1,4 @@
-//! Shared helpers for the clipleaf-ipc integration tests: temp dirs, a chunked reader,
+//! Shared helpers for the clipargo-ipc integration tests: temp dirs, a chunked reader,
 //! a deterministic PRNG, sample messages and a scripted fake daemon on a Unix socket.
 
 #![allow(dead_code)]
@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use clipleaf_ipc::{
+use clipargo_ipc::{
     client::Client,
     frame::frame_reader::FrameReader,
     protocol::{

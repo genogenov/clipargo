@@ -8,7 +8,7 @@ use std::{ffi::OsStr, fs, os::unix::ffi::OsStrExt, path::Path};
 use rustix::process::{Pid, Signal, kill_process};
 
 /// Names of the binaries under test.
-pub const BINARIES: [&str; 2] = ["clipleaf-copy", "clipleaf-paste"];
+pub const BINARIES: [&str; 2] = ["clipargo-copy", "clipargo-paste"];
 
 /// Pids of live processes named exactly `name` whose environment sets `XDG_RUNTIME_DIR=<runtime_dir>`.
 pub fn find(name: &str, runtime_dir: &Path) -> Vec<u32> {

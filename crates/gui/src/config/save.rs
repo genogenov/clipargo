@@ -7,7 +7,7 @@ use std::{
     thread,
 };
 
-use clipleaf_core::log_error;
+use clipargo_core::log_error;
 use toml_edit::{DocumentMut, value};
 
 use super::{Config, Setting};
@@ -104,7 +104,7 @@ mod tests {
     impl Dir {
         fn new() -> Self {
             static N: AtomicU32 = AtomicU32::new(0);
-            let path = std::env::temp_dir().join(format!("clipleaf-gui-save-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+            let path = std::env::temp_dir().join(format!("clipargo-gui-save-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
             let _ = fs::remove_dir_all(&path);
             fs::create_dir_all(&path).unwrap();
             Self(path)
@@ -139,7 +139,7 @@ mod tests {
         let system = dir.0.join("etc/config.toml");
         fs::create_dir_all(system.parent().unwrap()).unwrap();
         fs::write(&system, COMMENTED).unwrap();
-        let user = dir.0.join("home/clipleaf-default-gui/config.toml");
+        let user = dir.0.join("home/clipargo-default-gui/config.toml");
 
         write_settings(Some(system.clone()), &user, &[Setting::AutoPaste(false)]).unwrap();
         assert_eq!(

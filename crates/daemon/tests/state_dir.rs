@@ -13,8 +13,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clipleaf_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
-use clipleaf_test_common::{bins::Guarded, raw::RawCompositor};
+use clipargo_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
+use clipargo_test_common::{bins::Guarded, raw::RawCompositor};
 use common::{wal::*, *};
 
 fn mode(path: &Path) -> u32 {
@@ -32,7 +32,7 @@ fn the_history_is_private_to_its_user() {
     let state = StateDir::new();
     let mut daemon = Daemon::start_in(&state);
     daemon.copy_new(&[(UTF8, &big())]);
-    let base = state.root().join("clipleaf");
+    let base = state.root().join("clipargo");
     let file = state.payload_files().pop().expect("a payload file").0;
     assert_eq!(mode(&base), 0o700);
     assert_eq!(mode(&state.payloads()), 0o700);
@@ -79,12 +79,12 @@ fn a_second_daemon_on_the_same_history_exits_with_an_error() {
     let comp = RawCompositor::new();
     let runtime = RuntimeDir::new();
     let mut second = Guarded::new(
-        Command::new(env!("CARGO_BIN_EXE_clipleafd"))
+        Command::new(env!("CARGO_BIN_EXE_clipargod"))
             .env_clear()
             .env("WAYLAND_DISPLAY", comp.path())
             .env("XDG_STATE_HOME", state.root())
             .env("XDG_RUNTIME_DIR", runtime.root())
-            .env("CLIPLEAF_LOG", "off")
+            .env("CLIPARGO_LOG", "off")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

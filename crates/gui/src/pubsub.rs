@@ -7,7 +7,7 @@ use std::{
     },
 };
 
-use clipleaf_core::ffi::event_fd::EventFd;
+use clipargo_core::ffi::event_fd::EventFd;
 use gtk4::glib;
 
 pub struct Pub<T> {
@@ -77,7 +77,7 @@ impl<T: 'static> Sub<T> {
 mod tests {
     use std::{sync::mpsc::TrySendError, time::Duration};
 
-    use clipleaf_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
+    use clipargo_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
 
     use super::*;
 

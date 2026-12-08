@@ -1,4 +1,4 @@
-//! `Subscribe` and its events through the real `clipleafd` binary, together with `List`'s page
+//! `Subscribe` and its events through the real `clipargod` binary, together with `List`'s page
 //! cursor (PROTOCOL.md §6, §7): pages by `before_seq` with changes between them, the events of
 //! an evicting insert, the baseline of a `Subscribe` with no gap after it, a subscriber that
 //! stops reading (its queued changes, then `Cleared`, then the later ones), and the
@@ -15,7 +15,7 @@ mod common;
 
 use std::collections::{HashMap, HashSet};
 
-use clipleaf_ipc::{
+use clipargo_ipc::{
     client::{Client, error::ClientError},
     protocol::{
         handshake::ErrorCode,

@@ -1,15 +1,15 @@
-# clipleaf
+# clipargo
 
 **The ultimate clipboard manager for Linux on Wayland.**<br>
 Blazing fast and light. Up and running in minutes. Works with zero configuration, yet lets you customize its look and behavior in depth.
 
-[![CI](https://github.com/genogenov/clipleaf/actions/workflows/ci.yml/badge.svg)](https://github.com/genogenov/clipleaf/actions/workflows/ci.yml)
+[![CI](https://github.com/genogenov/clipargo/actions/workflows/ci.yml/badge.svg)](https://github.com/genogenov/clipargo/actions/workflows/ci.yml)
 [![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-blue)](#license)
 
 [Quick start](#quick-start) · [Configuration](docs/CONFIGURATION.md) · [Command line](docs/CLI.md) · [Benchmarks](BENCHMARKS.md) · [More docs](#documentation)
 
 <p align="center">
-  <img src="docs/demos/rich-text.gif" alt="Copy text, a link and an image, then paste them back from the clipleaf popup" width="900">
+  <img src="docs/demos/rich-text.gif" alt="Copy text, a link and an image, then paste them back from the clipargo popup" width="900">
 </p>
 
 - **Your clipboard history, one shortcut away.** It pops up where you want it, at your mouse or in the middle of the screen: pick an entry and it's pasted into the app you were using, even a terminal.
@@ -18,8 +18,8 @@ Blazing fast and light. Up and running in minutes. Works with zero configuration
 
 ## Everything you need, in one package
 
-- **Auto-paste that just works.** Pick an entry and it's pasted straight into the app you were using. clipleaf handles the details: browsers, apps like VS Code, and terminals, which need a different key combination. It types with your keyboard layout and needs no delays tuned; layouts that move the V key, such as Dvorak, need one setting.
-- **Multiple formats kept.** clipleaf keeps the plain text, the HTML or Markdown, the image and the file list of every copy, and you choose whether text pastes formatted or plain.
+- **Auto-paste that just works.** Pick an entry and it's pasted straight into the app you were using. clipargo handles the details: browsers, apps like VS Code, and terminals, which need a different key combination. It types with your keyboard layout and needs no delays tuned; layouts that move the V key, such as Dvorak, need one setting.
+- **Multiple formats kept.** clipargo keeps the plain text, the HTML or Markdown, the image and the file list of every copy, and you choose whether text pastes formatted or plain.
 - **Find anything.** Type to search, flip through pages, pin favorites, delete what you don't need. Your history survives reboots, and what you copied stays available after the app you copied it from closes.
 - **Looks the way you want.** Colors, fonts and spacing are plain GTK CSS, and row sizes are settings.
 - **Fast and light.** The background service that keeps your history uses under 1 MB of its own memory and never wakes up while idle, and a copy stays available from a background process using 1 MB of its own memory, even for 100 MB of data. All measured with a script you can run yourself ([benchmarks](BENCHMARKS.md)).
@@ -28,8 +28,8 @@ Blazing fast and light. Up and running in minutes. Works with zero configuration
 ### Make it yours with CSS
 
 <p align="center">
-  <img src="docs/demos/screenshot-dark.png" alt="The clipleaf popup with a dark style" width="380">
-  <img src="docs/demos/screenshot-light.png" alt="The clipleaf popup with the default light style" width="380">
+  <img src="docs/demos/screenshot-dark.png" alt="The clipargo popup with a dark style" width="380">
+  <img src="docs/demos/screenshot-light.png" alt="The clipargo popup with the default light style" width="380">
 </p>
 
 ### Search your whole history
@@ -40,7 +40,7 @@ Blazing fast and light. Up and running in minutes. Works with zero configuration
 
 ### Choose what gets pasted
 
-Apps often put several formats on the clipboard at once: rich and plain text, an image and its HTML, files and their paths. clipleaf keeps them all, and a key press picks which one gets pasted. *(Opt-in: `type_switcher = true`, see [Configuration](docs/CONFIGURATION.md#clipleaf-default-gui-popup).)*
+Apps often put several formats on the clipboard at once: rich and plain text, an image and its HTML, files and their paths. clipargo keeps them all, and a key press picks which one gets pasted. *(Opt-in: `type_switcher = true`, see [Configuration](docs/CONFIGURATION.md#clipargo-default-gui-popup).)*
 
 <p align="center">
   <img src="docs/demos/type-switch.gif" alt="The same entry pasted into a document twice: formatted, then as plain text after pressing the left arrow key" width="900">
@@ -48,36 +48,36 @@ Apps often put several formats on the clipboard at once: rich and plain text, an
 
 ### Auto-paste, terminals included
 
-Pick an entry and press Enter: clipleaf pastes it into the app you were using, with the key combination that app expects. *(Details and limits: [Auto-paste](docs/CONFIGURATION.md#auto-paste).)*
+Pick an entry and press Enter: clipargo pastes it into the app you were using, with the key combination that app expects. *(Details and limits: [Auto-paste](docs/CONFIGURATION.md#auto-paste).)*
 
 <p align="center">
-  <img src="docs/demos/terminal-paste.gif" alt="A command copied in the browser is picked from the clipleaf popup and appears at a terminal prompt" width="900">
+  <img src="docs/demos/terminal-paste.gif" alt="A command copied in the browser is picked from the clipargo popup and appears at a terminal prompt" width="900">
 </p>
 
 ## What's included
 
-clipleaf is a set of small programs:
+clipargo is a set of small programs:
 
 | Program | What it does |
 | --- | --- |
-| `clipleafd` | The history service: runs in the background, records what you copy and keeps your history |
-| `clipleaf-default-gui` | The popup that shows your history |
-| `clipleaf-default-gui-ctl` | Opens and closes the popup; bind a key to it |
-| `clipleaf-copy`, `clipleaf-paste` | Copy and paste from the command line and scripts; they work without the others |
+| `clipargod` | The history service: runs in the background, records what you copy and keeps your history |
+| `clipargo-default-gui` | The popup that shows your history |
+| `clipargo-default-gui-ctl` | Opens and closes the popup; bind a key to it |
+| `clipargo-copy`, `clipargo-paste` | Copy and paste from the command line and scripts; they work without the others |
 
 ## Quick start
 
-**1. Install clipleaf:** see [Installation](#installation).
+**1. Install clipargo:** see [Installation](#installation).
 
-**2. Start the history service** with your session. It's `clipleafd`, the background program that records what you copy, so it must run for clipleaf to remember anything. There are two ways to set it up: 1. as a systemd service, or 2. with your compositor's autostart.
+**2. Start the history service** with your session. It's `clipargod`, the background program that records what you copy, so it must run for clipargo to remember anything. There are two ways to set it up: 1. as a systemd service, or 2. with your compositor's autostart.
 
 <details>
 <summary><b>1. systemd</b></summary>
 
-For a compositor that starts `graphical-session.target`, such as Hyprland, KDE Plasma, COSMIC, niri with `niri-session` or sway with uwsm ([others](docs/CONFIGURATION.md#clipleafd-history-service)):
+For a compositor that starts `graphical-session.target`, such as Hyprland, KDE Plasma, COSMIC, niri with `niri-session` or sway with uwsm ([others](docs/CONFIGURATION.md#clipargod-history-service)):
 
 ```sh
-systemctl --user enable --now clipleafd
+systemctl --user enable --now clipargod
 ```
 
 </details>
@@ -88,46 +88,46 @@ systemctl --user enable --now clipleafd
 Hyprland:
 
 ```ini
-exec-once = clipleafd
+exec-once = clipargod
 ```
 
 or in a Lua config:
 
 ```lua
-hl.on("hyprland.start", function() hl.exec_cmd("clipleafd") end)
+hl.on("hyprland.start", function() hl.exec_cmd("clipargod") end)
 ```
 
 sway:
 
 ```
-exec clipleafd
+exec clipargod
 ```
 
 niri:
 
 ```kdl
-spawn-at-startup "clipleafd"
+spawn-at-startup "clipargod"
 ```
 
 Anything else: run it once when your session starts:
 
 ```sh
-clipleafd
+clipargod
 ```
 
 </details>
 
-More details in [Configuration](docs/CONFIGURATION.md#clipleafd-history-service).
+More details in [Configuration](docs/CONFIGURATION.md#clipargod-history-service).
 
-**3. Bind a key to the popup.** `clipleaf-default-gui-ctl toggle` opens the popup, or closes it if it's open. These examples use Super+V, but any key you like works:
+**3. Bind a key to the popup.** `clipargo-default-gui-ctl toggle` opens the popup, or closes it if it's open. These examples use Super+V, but any key you like works:
 
 | Compositor | Config line |
 | --- | --- |
-| Hyprland | `bind = SUPER, V, exec, clipleaf-default-gui-ctl toggle` |
-| sway | `bindsym --no-warn $mod+v exec clipleaf-default-gui-ctl toggle` (`--no-warn`: sway's default config binds $mod+v too) |
-| niri | `Mod+V { spawn "clipleaf-default-gui-ctl" "toggle"; }` in `binds`, replacing niri's default `Mod+V` line |
+| Hyprland | `bind = SUPER, V, exec, clipargo-default-gui-ctl toggle` |
+| sway | `bindsym --no-warn $mod+v exec clipargo-default-gui-ctl toggle` (`--no-warn`: sway's default config binds $mod+v too) |
+| niri | `Mod+V { spawn "clipargo-default-gui-ctl" "toggle"; }` in `binds`, replacing niri's default `Mod+V` line |
 
-Other compositors: see [Configuration](docs/CONFIGURATION.md#clipleaf-default-gui-popup).
+Other compositors: see [Configuration](docs/CONFIGURATION.md#clipargo-default-gui-popup).
 
 That's it: copy something, press the key, pick an entry. In the popup:
 
@@ -147,31 +147,31 @@ That's it: copy something, press the key, pick an entry. In the popup:
 - **Hyprland:**
 
   ```ini
-  exec-once = clipleaf-default-gui
+  exec-once = clipargo-default-gui
   ```
 
   or in a Lua config:
 
   ```lua
-  hl.on("hyprland.start", function() hl.exec_cmd("clipleaf-default-gui") end)
+  hl.on("hyprland.start", function() hl.exec_cmd("clipargo-default-gui") end)
   ```
 
 - **sway:**
 
   ```
-  exec clipleaf-default-gui
+  exec clipargo-default-gui
   ```
 
 - **niri:**
 
   ```kdl
-  spawn-at-startup "clipleaf-default-gui"
+  spawn-at-startup "clipargo-default-gui"
   ```
 
 - **Anything else:** run it once when your session starts:
 
   ```sh
-  clipleaf-default-gui
+  clipargo-default-gui
   ```
 
 **5. Optional: make it yours.** Everything works without a config file. To change how it looks or behaves, see [Configuration](docs/CONFIGURATION.md) for the settings and [Styling](docs/STYLING.md) for colors, fonts and spacing.
@@ -204,40 +204,40 @@ Other distros: the same packages under their names there, and Rust from [rustup]
 **2. Build and install.** This puts the programs into `/usr/local/bin` and the systemd service into `/usr/local/lib/systemd/user`:
 
 ```sh
-git clone https://github.com/genogenov/clipleaf && cd clipleaf
-cargo build --release -p clipleafd -p clipleaf-copy -p clipleaf-paste -p clipleaf-default-gui
-sudo install -Dm755 -t /usr/local/bin target/release/{clipleafd,clipleaf-copy,clipleaf-paste,clipleaf-default-gui,clipleaf-default-gui-ctl}
-sudo install -Dm644 -t /usr/local/lib/systemd/user dist/systemd/clipleafd.service
+git clone https://github.com/genogenov/clipargo && cd clipargo
+cargo build --release -p clipargod -p clipargo-copy -p clipargo-paste -p clipargo-default-gui
+sudo install -Dm755 -t /usr/local/bin target/release/{clipargod,clipargo-copy,clipargo-paste,clipargo-default-gui,clipargo-default-gui-ctl}
+sudo install -Dm644 -t /usr/local/lib/systemd/user dist/systemd/clipargod.service
 ```
 
 <details>
 <summary><b>Update or uninstall</b></summary>
 
-To update, go to the `clipleaf` folder you cloned, pull, then build and install again as above, and restart both programs:
+To update, go to the `clipargo` folder you cloned, pull, then build and install again as above, and restart both programs:
 
 ```sh
 git pull
 # the cargo build and the two sudo install lines from step 2
 systemctl --user daemon-reload
-systemctl --user restart clipleafd   # or restart it the way you started it
-clipleaf-default-gui-ctl quit        # the popup starts again on the next key press
+systemctl --user restart clipargod   # or restart it the way you started it
+clipargo-default-gui-ctl quit        # the popup starts again on the next key press
 ```
 
 To uninstall:
 
 ```sh
-systemctl --user disable --now clipleafd
-clipleaf-default-gui-ctl quit
-sudo rm /usr/local/bin/{clipleafd,clipleaf-copy,clipleaf-paste,clipleaf-default-gui,clipleaf-default-gui-ctl} /usr/local/lib/systemd/user/clipleafd.service
+systemctl --user disable --now clipargod
+clipargo-default-gui-ctl quit
+sudo rm /usr/local/bin/{clipargod,clipargo-copy,clipargo-paste,clipargo-default-gui,clipargo-default-gui-ctl} /usr/local/lib/systemd/user/clipargod.service
 ```
 
-Also remove the lines you added to your compositor's config: the key binding, and any `clipleafd` or `clipleaf-default-gui` autostart lines. This keeps your history (`~/.local/state/clipleaf`) and settings (`~/.config/clipleaf`): delete those folders too to remove everything.
+Also remove the lines you added to your compositor's config: the key binding, and any `clipargod` or `clipargo-default-gui` autostart lines. This keeps your history (`~/.local/state/clipargo`) and settings (`~/.config/clipargo`): delete those folders too to remove everything.
 
 </details>
 
 ## Requirements
 
-Linux with a Wayland compositor. clipleaf uses Linux kernel features directly.
+Linux with a Wayland compositor. clipargo uses Linux kernel features directly.
 
 | Compositor | Clipboard history | Auto-paste |
 | --- | :---: | :---: |
@@ -251,19 +251,19 @@ Linux with a Wayland compositor. clipleaf uses Linux kernel features directly.
 | KDE Plasma | ✅ | ❌ picks go on the clipboard, paste them yourself |
 | GNOME | ❌ | ❌ |
 
-clipleaf needs a compositor with a data-control protocol: `ext_data_control_manager_v1` or its wlroots predecessor `zwlr_data_control_manager_v1`. The primary selection needs version 2 of the latter. GNOME has neither. Auto-paste needs `zwp_virtual_keyboard_manager_v1`; see [Auto-paste](docs/CONFIGURATION.md#auto-paste) for the details and limits.
+clipargo needs a compositor with a data-control protocol: `ext_data_control_manager_v1` or its wlroots predecessor `zwlr_data_control_manager_v1`. The primary selection needs version 2 of the latter. GNOME has neither. Auto-paste needs `zwp_virtual_keyboard_manager_v1`; see [Auto-paste](docs/CONFIGURATION.md#auto-paste) for the details and limits.
 
 Dependencies:
 
 - Building any of them needs Rust ≥ 1.93.
-- The command-line tools (`clipleaf-copy`, `clipleaf-paste`) and the history service (`clipleafd`) need no libraries beyond the base system at runtime.
-- The popup, `clipleaf-default-gui`, also needs GTK ≥ 4.18 and gtk4-layer-shell ≥ 1.0.4. Arch and Debian 13 have them (both checked in CI, Debian with Rust from rustup, since its own is 1.85); Debian 12 and Ubuntu 24.04 are too old.
+- The command-line tools (`clipargo-copy`, `clipargo-paste`) and the history service (`clipargod`) need no libraries beyond the base system at runtime.
+- The popup, `clipargo-default-gui`, also needs GTK ≥ 4.18 and gtk4-layer-shell ≥ 1.0.4. Arch and Debian 13 have them (both checked in CI, Debian with Rust from rustup, since its own is 1.85); Debian 12 and Ubuntu 24.04 are too old.
 - systemd is optional: the [quick start](#quick-start) can use it to start the history service, but any way of starting it at login works.
 
 ## Documentation
 
 - [Configuration](docs/CONFIGURATION.md): the history service, the popup and auto-paste
-- [Command line](docs/CLI.md): the copy and paste tools, `clipleaf-copy` and `clipleaf-paste`
+- [Command line](docs/CLI.md): the copy and paste tools, `clipargo-copy` and `clipargo-paste`
 - [Benchmarks](BENCHMARKS.md): how fast it is, and how to measure it yourself
 - [Architecture](docs/ARCHITECTURE.md): the components, the tech stack and the engineering choices behind them
 
@@ -299,7 +299,7 @@ Licensed under either of
 
 at your option.
 
-If clipleaf is useful in your project, a mention and a link back to this
+If clipargo is useful in your project, a mention and a link back to this
 repository are appreciated (not required).
 
 Unless you explicitly state otherwise, any contribution intentionally submitted

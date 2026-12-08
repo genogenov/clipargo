@@ -1,6 +1,6 @@
 use std::{borrow::Cow, sync::Arc};
 
-use clipleaf_core::{classify_mime, log_error};
+use clipargo_core::{classify_mime, log_error};
 use xxhash_rust::xxh3::{xxh3_64, xxh3_64_with_seed};
 
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
     },
 };
 
-pub const IDENTIFIER: [u8; 14] = *b"CLIPLEAF WAL\0\0";
+pub const IDENTIFIER: [u8; 14] = *b"CLIPARGO WAL\0\0";
 pub const VERSION: u16 = 1;
 
 // identifier + version + salt + seq_snapshot + checksum;

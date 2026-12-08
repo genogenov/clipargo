@@ -1,4 +1,4 @@
-//! Running the real clipleaf binaries against a [`TestCompositor`].
+//! Running the real clipargo binaries against a [`TestCompositor`].
 //!
 //! Every child gets a cleared environment: nothing of the host's Wayland session can leak in.
 
@@ -56,7 +56,7 @@ impl Drop for Guarded {
     }
 }
 
-/// Starts a long-running child (a foreground `clipleaf-copy`) with output discarded.
+/// Starts a long-running child (a foreground `clipargo-copy`) with output discarded.
 pub fn spawn(bin: &str, comp: &TestCompositor, args: &[&str]) -> Guarded {
     let child = command(bin, comp, args)
         .stdout(Stdio::null())

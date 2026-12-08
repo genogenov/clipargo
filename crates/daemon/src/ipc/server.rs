@@ -7,7 +7,7 @@ use std::{
     thread::JoinHandle,
 };
 
-use clipleaf_core::{ffi::event_fd::EventFd, log_debug, log_warn};
+use clipargo_core::{ffi::event_fd::EventFd, log_debug, log_warn};
 
 use crate::{
     change_feed::ChangeFeed,
@@ -28,7 +28,7 @@ pub struct IpcServer {
 
 impl IpcServer {
     pub fn init() -> io::Result<Self> {
-        let socket_path = clipleaf_ipc::default_socket_path()?;
+        let socket_path = clipargo_ipc::default_socket_path()?;
         let socket_dir = socket_path
             .parent()
             .ok_or_else(|| io::Error::other(format!("Invalid IPC server lock file path: {}", socket_path.display())))?;

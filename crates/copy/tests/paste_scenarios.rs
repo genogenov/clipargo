@@ -1,4 +1,4 @@
-//! The real `clipleaf-copy` binary against the test compositor: what ends up in the clipboard,
+//! The real `clipargo-copy` binary against the test compositor: what ends up in the clipboard,
 //! how long the process lives, and what the user sees when something is wrong. The paster is a
 //! core session in the test thread. No sleeps, no timeouts: every wait is a compositor note, a
 //! blocking read or a process wait. Spawned processes are killed on drop, also when an assertion
@@ -12,14 +12,14 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
-use clipleaf_core::{WlBufferedStream, WlSessionEvent, WlSessionManager, mime_types::TEXT_MIME_TYPES};
-use clipleaf_test_common::{
+use clipargo_core::{WlBufferedStream, WlSessionEvent, WlSessionManager, mime_types::TEXT_MIME_TYPES};
+use clipargo_test_common::{
     Config, Note, TestCompositor,
     bins::{self, Started},
     compositor, compositor_with, fds, procs,
 };
 
-const COPY: &str = env!("CARGO_BIN_EXE_clipleaf-copy");
+const COPY: &str = env!("CARGO_BIN_EXE_clipargo-copy");
 
 fn paster(comp: &TestCompositor) -> WlSessionManager {
     let stream = WlBufferedStream::connect(&comp.socket_path()).unwrap();
@@ -55,7 +55,7 @@ fn take_over(comp: &TestCompositor, primary: bool) -> WlSessionManager {
     session
 }
 
-/// Starts `clipleaf-copy --foreground ...` and waits until it owns the selection.
+/// Starts `clipargo-copy --foreground ...` and waits until it owns the selection.
 fn foreground(comp: &TestCompositor, args: &[&str], primary: bool) -> (Started, Vec<String>) {
     let mut all = vec!["--foreground"];
     all.extend(args);
@@ -73,7 +73,7 @@ fn launch(comp: &TestCompositor, mut command: Command, input: Option<&[u8]>, pri
 
 /// A nameless file holding `data`, positioned at the start, for use as a child's stdin.
 fn stdin_file(data: &[u8]) -> File {
-    let path = std::env::temp_dir().join(format!("clipleaf-copy-test-{}-{}", std::process::id(), next_id()));
+    let path = std::env::temp_dir().join(format!("clipargo-copy-test-{}-{}", std::process::id(), next_id()));
     let mut file = fs::OpenOptions::new().read(true).write(true).create_new(true).open(&path).unwrap();
     fs::remove_file(&path).unwrap();
     file.write_all(data).unwrap();
@@ -91,7 +91,7 @@ fn data(len: usize) -> Vec<u8> {
     (0..len).map(|i| (i % 251) as u8).collect()
 }
 
-/// Copies `stdin` (a pipe fed by the test, like `cmd | clipleaf-copy`) in the foreground.
+/// Copies `stdin` (a pipe fed by the test, like `cmd | clipargo-copy`) in the foreground.
 fn copy_stdin(comp: &TestCompositor, args: &[&str], input: &[u8]) -> (Started, Vec<String>) {
     let mut all = vec!["--foreground"];
     all.extend(args);
@@ -234,7 +234,7 @@ fn by_default_the_parent_exits_after_the_sync_and_exactly_one_child_keeps_servin
     });
     assert_eq!(selected.expect("the selection was set before the parent exited"), &TEXT_MIME_TYPES);
     assert_eq!(
-        procs::find("clipleaf-copy", comp.runtime_dir()).len(),
+        procs::find("clipargo-copy", comp.runtime_dir()).len(),
         1,
         "the parent is gone and one child remains"
     );

@@ -10,8 +10,8 @@ use std::{
     os::fd::{AsFd, BorrowedFd},
 };
 
-use clipleaf_core::WlSessionEvent;
-use clipleaf_test_common::{
+use clipargo_core::WlSessionEvent;
+use clipargo_test_common::{
     fds,
     raw::{all_bytes, wire},
 };

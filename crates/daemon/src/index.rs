@@ -9,8 +9,8 @@ use std::{
     },
 };
 
-use clipleaf_core::{ContentKind, log_debug, log_error, log_info, log_warn};
-use clipleaf_ipc::protocol::{
+use clipargo_core::{ContentKind, log_debug, log_error, log_info, log_warn};
+use clipargo_ipc::protocol::{
     handshake::{ErrorCode, ErrorReply},
     v1::models::{Clear, ClearReply, Delete, DeleteReply, Pin, PinReply, Restore, RestoreReply},
 };

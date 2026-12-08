@@ -7,11 +7,11 @@ use std::{
     time::Duration,
 };
 
-use clipleaf_core::{
+use clipargo_core::{
     ffi::poll::{PollEvents, PollFd, poll},
     log_debug, log_error, log_info,
 };
-use clipleaf_ipc::{
+use clipargo_ipc::{
     client::{Client, error::ClientError},
     protocol::{
         Request,
@@ -104,7 +104,7 @@ impl DaemonClient {
                 cmd_receiver,
                 ev_sender: ev_pub,
                 visible: false,
-                socket_path: clipleaf_ipc::default_socket_path()?,
+                socket_path: clipargo_ipc::default_socket_path()?,
                 next_page: None,
                 connect_error: None,
             },
@@ -398,7 +398,7 @@ mod tests {
         time::Duration,
     };
 
-    use clipleaf_ipc::{
+    use clipargo_ipc::{
         frame::frame_reader::FrameReader,
         protocol::{
             Message,

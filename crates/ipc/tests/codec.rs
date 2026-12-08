@@ -5,7 +5,7 @@ mod common;
 
 use std::{collections::BTreeMap, fmt::Debug};
 
-use clipleaf_ipc::{
+use clipargo_ipc::{
     frame::frame_reader::FrameReader,
     protocol::{
         Message,
@@ -57,7 +57,7 @@ fn every_message_round_trips() {
         HelloReply {
             version: 1,
             features: vec!["x".into()],
-            daemon: Some("clipleafd 0.1.0".into()),
+            daemon: Some("clipargod 0.1.0".into()),
         },
         [2, 1],
     );

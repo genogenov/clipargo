@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the GUI's GTK unit tests (ui::item_list) against a private headless sway: its own
-# XDG_RUNTIME_DIR and WAYLAND_DISPLAY, never the desktop session. CLIPLEAF_GTK_TEST_DISPLAY=1
+# XDG_RUNTIME_DIR and WAYLAND_DISPLAY, never the desktop session. CLIPARGO_GTK_TEST_DISPLAY=1
 # makes a test fail, not skip, when GTK can't initialize.
 #
 #   crates/gui/tests/common/gtk-tests.sh [extra cargo test args...]
@@ -35,5 +35,5 @@ done
 
 cd "$repo"
 env -u DISPLAY XDG_RUNTIME_DIR="$work/run" WAYLAND_DISPLAY="$socket" GDK_BACKEND=wayland \
-    GSK_RENDERER=cairo CLIPLEAF_GTK_TEST_DISPLAY=1 \
-    cargo test -p clipleaf-default-gui --bin clipleaf-default-gui "$@" -- ui::item_list
+    GSK_RENDERER=cairo CLIPARGO_GTK_TEST_DISPLAY=1 \
+    cargo test -p clipargo-default-gui --bin clipargo-default-gui "$@" -- ui::item_list

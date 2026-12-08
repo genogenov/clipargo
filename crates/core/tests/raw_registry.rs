@@ -7,8 +7,8 @@ mod helpers;
 
 use std::io::ErrorKind;
 
-use clipleaf_core::{WlBufferedStream, WlSessionManager};
-use clipleaf_test_common::raw::{RawCompositor, callback_done, wire};
+use clipargo_core::{WlBufferedStream, WlSessionManager};
+use clipargo_test_common::raw::{RawCompositor, callback_done, wire};
 use helpers::*;
 
 /// wl_registry.global_remove, not among the shared protocol constants.

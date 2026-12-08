@@ -10,8 +10,8 @@ use std::{
     time::Duration,
 };
 
-use clipleaf_core::{log_debug, log_warn};
-use clipleaf_default_gui::{GUI_CONTROL_MAX_LINE_LEN, GuiCommand, GuiControlError, GuiResponse, default_socket_path};
+use clipargo_core::{log_debug, log_warn};
+use clipargo_default_gui::{GUI_CONTROL_MAX_LINE_LEN, GuiCommand, GuiControlError, GuiResponse, default_socket_path};
 
 use crate::pubsub::Pub;
 
@@ -156,7 +156,7 @@ fn acquire_lock(path: &Path) -> io::Result<Option<File>> {
 mod tests {
     use std::net::Shutdown;
 
-    use clipleaf_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
+    use clipargo_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
 
     use super::*;
     use crate::pubsub::{self, Sub};

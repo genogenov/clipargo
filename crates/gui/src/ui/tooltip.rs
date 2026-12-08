@@ -2,7 +2,7 @@ use gtk4::prelude::{IsA, WidgetExt};
 
 use crate::ui::classes;
 
-// our label instead of GTK's default one, so every tooltip is styled by `clipleaf-tooltip`
+// our label instead of GTK's default one, so every tooltip is styled by `clipargo-tooltip`
 pub fn set(widget: &impl IsA<gtk4::Widget>, text: &str) -> gtk4::Label {
     let label = gtk4::Label::builder().label(text).css_classes([classes::TOOLTIP]).build();
     let l = label.clone();

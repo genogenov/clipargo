@@ -1,4 +1,4 @@
-//! The real `clipleaf-paste` binary against the test compositor: what a user sees on stdout,
+//! The real `clipargo-paste` binary against the test compositor: what a user sees on stdout,
 //! stderr and the exit code. The selection owner is a core session in the test thread, which
 //! serves the paster after spawning it, so no thread, sleep or timeout is needed (every wait is a
 //! blocking read or a process wait). Output goes to a file when it is larger than a pipe.
@@ -10,14 +10,14 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
-use clipleaf_core::{WlBufferedStream, WlSessionEvent, WlSessionManager, serve_bytes};
-use clipleaf_test_common::{
+use clipargo_core::{WlBufferedStream, WlSessionEvent, WlSessionManager, serve_bytes};
+use clipargo_test_common::{
     Config, Note, TestCompositor,
     bins::{self, Started},
     compositor, compositor_with,
 };
 
-const PASTE: &str = env!("CARGO_BIN_EXE_clipleaf-paste");
+const PASTE: &str = env!("CARGO_BIN_EXE_clipargo-paste");
 
 /// A selection owner: a core session that offers some types and can serve a paste.
 struct Owner {
@@ -202,7 +202,7 @@ fn a_reader_that_stops_reading_ends_the_paste_quietly() {
     let comp = compositor();
     let mut owner = owner(&comp, &["application/octet-stream"], false);
     let (reader, writer) = std::io::pipe().unwrap();
-    drop(reader); // like `clipleaf-paste | head -c0`
+    drop(reader); // like `clipargo-paste | head -c0`
     let mut command = paste_command(&comp, &["-t", "application/octet-stream"]);
     command.stdout(writer);
     let mut started = bins::start(&comp, command, None);
@@ -216,7 +216,7 @@ fn a_reader_that_stops_reading_ends_the_paste_quietly() {
 
 fn tempfile() -> File {
     let dir = std::env::temp_dir();
-    let path = dir.join(format!("clipleaf-paste-test-{}-{}", std::process::id(), next_id()));
+    let path = dir.join(format!("clipargo-paste-test-{}-{}", std::process::id(), next_id()));
     let file = std::fs::OpenOptions::new().read(true).write(true).create_new(true).open(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
     file
@@ -294,7 +294,7 @@ fn a_compositor_without_data_control_is_reported_by_protocol_name() {
 
 /// Pastes with a pseudo-terminal as stdout and returns what the terminal received.
 fn paste_on_a_tty(args: &[&str], mimes: &[&str], payload: &[u8]) -> Vec<u8> {
-    use clipleaf_test_common::rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+    use clipargo_test_common::rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
     let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();

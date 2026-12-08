@@ -1,4 +1,4 @@
-//! The daemon's IPC socket through the real `clipleafd` binary: where it listens, who may use
+//! The daemon's IPC socket through the real `clipargod` binary: where it listens, who may use
 //! it, the handshake and the connection-level errors of PROTOCOL.md §3 and §5, the connection
 //! cap, and that one client can't hold up another.
 //!
@@ -22,8 +22,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clipleaf_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
-use clipleaf_ipc::{
+use clipargo_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
+use clipargo_ipc::{
     client::{Client, error::ClientError},
     frame::frame_reader::FrameReader,
     protocol::{
@@ -33,24 +33,24 @@ use clipleaf_ipc::{
         v1::models::Clear,
     },
 };
-use clipleaf_test_common::{bins::Guarded, raw::RawCompositor};
+use clipargo_test_common::{bins::Guarded, raw::RawCompositor};
 use common::{ipc::*, *};
 
 fn mode(path: &Path) -> u32 {
     fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
 
-/// Starts `clipleafd` with this environment on a compositor that never answers, and returns
+/// Starts `clipargod` with this environment on a compositor that never answers, and returns
 /// how it exited. A daemon that got past its IPC setup would connect and wait for the
 /// compositor forever: that fails here after `WAIT`.
 fn run_until_exit(state: &StateDir, runtime: Option<&Path>) -> ExitStatus {
     let comp = RawCompositor::new();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clipleafd"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clipargod"));
     command
         .env_clear()
         .env("WAYLAND_DISPLAY", comp.path())
         .env("XDG_STATE_HOME", state.root())
-        .env("CLIPLEAF_LOG", "off")
+        .env("CLIPARGO_LOG", "off")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -63,7 +63,7 @@ fn run_until_exit(state: &StateDir, runtime: Option<&Path>) -> ExitStatus {
         if let Some(status) = child.child().try_wait().unwrap() {
             return status;
         }
-        assert!(start.elapsed() < WAIT, "clipleafd kept running");
+        assert!(start.elapsed() < WAIT, "clipargod kept running");
         thread::sleep(Duration::from_millis(1));
     }
 }
@@ -91,7 +91,7 @@ fn a_client_completes_the_handshake_and_learns_the_version_and_the_daemon() {
     assert_eq!(reply.version, 1);
     assert!(reply.features.is_empty(), "{:?}", reply.features);
     let name = reply.daemon.expect("the daemon names itself");
-    assert!(name.starts_with("clipleafd "), "{name}");
+    assert!(name.starts_with("clipargod "), "{name}");
     conn.assert_usable(8);
 
     Client::connect_handshake(daemon.socket(), 4096, 4096, Some(GUARD)).expect("handshake with the reference client");
@@ -260,7 +260,7 @@ fn a_client_that_never_reads_its_replies_does_not_hold_up_another_client() {
         }
         if revents.has_any(PollEvents::IN | PollEvents::HUP) {
             match reader.fill_from(&mut flood.stream) {
-                Ok(0) => panic!("clipleafd closed the connection at req_id {expected}"),
+                Ok(0) => panic!("clipargod closed the connection at req_id {expected}"),
                 Ok(_) => {}
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {}
                 Err(e) => panic!("read: {e}"),

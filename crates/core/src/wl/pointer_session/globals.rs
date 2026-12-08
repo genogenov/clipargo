@@ -49,7 +49,7 @@ impl Globals {
         }
 
         // One transparent ARGB8888 pixel: 4 zero bytes.
-        let pixel_file = memfd(c"clipleaf-pixel")?;
+        let pixel_file = memfd(c"clipargo-pixel")?;
         pixel_file.set_len(4)?;
         let pool = shm.create_pool(writer.get_writer(), router, OwnedFd::from(pixel_file), 4)?;
         let pixel = pool.create_buffer(writer.get_writer(), router, 1, 1, 4)?;

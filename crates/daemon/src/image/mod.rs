@@ -10,7 +10,7 @@ use std::{
     time::Instant,
 };
 
-use clipleaf_core::{ffi::thread::lower_current_thread_priority, log_debug, log_error, log_warn};
+use clipargo_core::{ffi::thread::lower_current_thread_priority, log_debug, log_error, log_warn};
 
 use crate::{
     image::encoder::{ImageProcessingFail, ImageSourceReader, make_thumbnail},

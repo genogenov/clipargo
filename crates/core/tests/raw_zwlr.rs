@@ -6,7 +6,7 @@ mod helpers;
 
 use std::io::ErrorKind;
 
-use clipleaf_test_common::{fds, raw::wire};
+use clipargo_test_common::{fds, raw::wire};
 use helpers::*;
 
 const ZWLR: &str = "zwlr_data_control_manager_v1";
@@ -52,7 +52,7 @@ fn without_ext_zwlr_is_bound_and_carries_both_selections() {
         done(CALLBACK),
     ]);
     let mut events = Vec::new();
-    while !matches!(events.last(), Some(clipleaf_core::WlSessionEvent::SyncDone { .. })) {
+    while !matches!(events.last(), Some(clipargo_core::WlSessionEvent::SyncDone { .. })) {
         events.push(rig.session.next_event().unwrap());
     }
     assert_eq!(

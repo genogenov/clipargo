@@ -17,7 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clipleaf_core::{serve_bytes_nonblocking, serve_file, serve_file_nonblocking};
+use clipargo_core::{serve_bytes_nonblocking, serve_file, serve_file_nonblocking};
 
 /// Three times a grown 1 MiB pipe: serving has to wait for the reader many times over.
 const LEN: usize = 3 << 20;
@@ -35,7 +35,7 @@ impl Payload {
     fn new(bytes: &[u8]) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let path = env::temp_dir().join(format!(
-            "clipleaf-fd-io-nb-{}-{}",
+            "clipargo-fd-io-nb-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));

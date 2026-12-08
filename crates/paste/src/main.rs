@@ -11,7 +11,7 @@ use std::{
     process::ExitCode,
 };
 
-use clipleaf_core::{
+use clipargo_core::{
     WlBufferedStream, WlSessionEvent, WlSessionManager, ffi::fd::resize_pipe, init_logging, log_debug, log_error, mime_types::TEXT_MIME_TYPES,
 };
 
@@ -38,7 +38,7 @@ fn run() -> io::Result<()> {
             Ok(())
         }
         Command::Version => {
-            println!("{}", clipleaf_core::version_line!());
+            println!("{}", clipargo_core::version_line!());
             Ok(())
         }
         Command::ListTypes { primary } => {

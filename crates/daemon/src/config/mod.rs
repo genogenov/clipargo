@@ -4,12 +4,12 @@ mod schema;
 
 use std::{fs, path::Path};
 
-use clipleaf_core::{config_paths, log_debug};
+use clipargo_core::{config_paths, log_debug};
 
 pub use error::ConfigError;
 pub use schema::*;
 
-const CONFIG_FILE: &str = "clipleaf/config.toml";
+const CONFIG_FILE: &str = "clipargo/config.toml";
 
 /// `path`, else the best config file that exists; none means the defaults.
 pub fn load(path: Option<&Path>) -> Result<Config, ConfigError> {

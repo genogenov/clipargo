@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use clipleaf_ipc::search::MatchMode;
+use clipargo_ipc::search::MatchMode;
 use serde::Deserialize;
 
 /// How much of an entry a row shows. GTK CSS can't express these.
@@ -69,7 +69,7 @@ pub enum Position {
     Pointer,
 }
 
-// MatchMode belongs to clipleaf-ipc, which knows nothing of config files
+// MatchMode belongs to clipargo-ipc, which knows nothing of config files
 #[derive(Deserialize)]
 #[serde(remote = "MatchMode", rename_all = "snake_case")]
 enum MatchModeDef {

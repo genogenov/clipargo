@@ -1,4 +1,4 @@
-//! Shared helpers for the clipleaf-default-gui integration tests.
+//! Shared helpers for the clipargo-default-gui integration tests.
 //!
 //! Every spawned binary gets a cleared environment plus a private 0700 `XDG_RUNTIME_DIR` and
 //! `HOME`, so nothing can reach the user's Wayland session or a running GUI.
@@ -13,8 +13,8 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
-pub const CTL: &str = env!("CARGO_BIN_EXE_clipleaf-default-gui-ctl");
-pub const GUI: &str = env!("CARGO_BIN_EXE_clipleaf-default-gui");
+pub const CTL: &str = env!("CARGO_BIN_EXE_clipargo-default-gui-ctl");
+pub const GUI: &str = env!("CARGO_BIN_EXE_clipargo-default-gui");
 
 /// A private dir removed on drop.
 pub struct TempDir(PathBuf);
@@ -59,9 +59,9 @@ impl Runtime {
         self.dir.path()
     }
 
-    /// `<runtime>/clipleaf-default-gui`, created 0700.
+    /// `<runtime>/clipargo-default-gui`, created 0700.
     pub fn gui_dir(&self) -> PathBuf {
-        let dir = self.path().join("clipleaf-default-gui");
+        let dir = self.path().join("clipargo-default-gui");
         match DirBuilder::new().mode(0o700).create(&dir) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -105,9 +105,9 @@ pub struct IsolatedCtl {
 impl IsolatedCtl {
     pub fn new() -> Self {
         let dir = TempDir::new_in(Path::new(env!("CARGO_TARGET_TMPDIR")), "ctl");
-        let bin = dir.path().join("clipleaf-default-gui-ctl");
+        let bin = dir.path().join("clipargo-default-gui-ctl");
         fs::hard_link(CTL, &bin).expect("hard link the ctl");
-        assert!(!dir.path().join("clipleaf-default-gui").exists());
+        assert!(!dir.path().join("clipargo-default-gui").exists());
         Self { dir, bin }
     }
 }

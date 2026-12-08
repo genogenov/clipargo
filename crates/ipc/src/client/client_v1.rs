@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clipleaf_core::{
+use clipargo_core::{
     ffi::poll::{PollEvents, PollFd, PollResult, poll},
     log_debug,
 };

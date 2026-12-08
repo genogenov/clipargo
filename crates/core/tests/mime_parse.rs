@@ -1,6 +1,6 @@
 //! `parse_mime`: what a MIME type from the compositor or the command line must look like.
 
-use clipleaf_core::parse_mime;
+use clipargo_core::parse_mime;
 
 #[test]
 fn real_world_types_are_accepted_as_is() {

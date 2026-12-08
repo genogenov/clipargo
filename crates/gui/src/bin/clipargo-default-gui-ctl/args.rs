@@ -1,8 +1,8 @@
 use std::ffi::OsString;
 use std::io::Result;
 
-use clipleaf_core::{Colors, LOGGER};
-use clipleaf_default_gui::GuiCommand;
+use clipargo_core::{Colors, LOGGER};
+use clipargo_default_gui::GuiCommand;
 
 #[derive(Debug)]
 pub struct CtlArgs {

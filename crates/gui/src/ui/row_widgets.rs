@@ -4,7 +4,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use clipleaf_ipc::{
+use clipargo_ipc::{
     file_list,
     preview::decode_utf8,
     protocol::v1::models::{EntrySummary, Kind, ThumbState, TypeSummary},

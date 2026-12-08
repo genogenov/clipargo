@@ -4,7 +4,7 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use clipleaf_core::{
+use clipargo_core::{
     ffi::process_signal::{self, STOP_INTERNAL},
     log_error,
 };

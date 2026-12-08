@@ -4,11 +4,11 @@ mod schema;
 
 use std::{fs, path::Path};
 
-use clipleaf_core::{config_paths, log_debug, log_warn};
+use clipargo_core::{config_paths, log_debug, log_warn};
 
 pub use schema::*;
 
-const CONFIG_FILE: &str = "clipleaf-default-gui/config.toml";
+const CONFIG_FILE: &str = "clipargo-default-gui/config.toml";
 
 impl Config {
     /// The first config file found, or the defaults. A file that can't be read or parsed gives the
@@ -57,14 +57,14 @@ fn parse(path: &Path) -> Result<Config, String> {
 mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    use clipleaf_ipc::search::MatchMode;
+    use clipargo_ipc::search::MatchMode;
 
     use super::*;
 
     fn parse_text(text: &str) -> Result<Config, String> {
         static N: AtomicU32 = AtomicU32::new(0);
         let path = std::env::temp_dir().join(format!(
-            "clipleaf-gui-config-{}-{}.toml",
+            "clipargo-gui-config-{}-{}.toml",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)
         ));
@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn a_file_that_cannot_be_read_is_an_error() {
-        let error = parse(Path::new("/nonexistent/clipleaf-default-gui/config.toml")).unwrap_err();
+        let error = parse(Path::new("/nonexistent/clipargo-default-gui/config.toml")).unwrap_err();
         assert!(error.starts_with("failed to read it"), "{error}");
     }
 }

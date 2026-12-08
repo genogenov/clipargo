@@ -2,24 +2,24 @@
    The look: a light card with an aqua accent - themes/dark.css is its dark twin. */
 
 :root {
-    --clipleaf-bg-color: #f6f8fa;
-    --clipleaf-fg-color: #1f2329;
-    --clipleaf-dim-fg-color: #565f6b;
-    --clipleaf-faint-fg-color: #68717e;
-    --clipleaf-surface-color: #ffffff;
-    --clipleaf-accent-color: #0080ad;
-    --clipleaf-selected-bg-color: alpha(#0670b8, 0.14);
-    --clipleaf-destructive-color: #c62828;
-    --clipleaf-warning-color: #9a6700;
-    --clipleaf-shadow-color: alpha(black, 0.18);
-    --clipleaf-dimming-color: alpha(black, 0.3);
+    --clipargo-bg-color: #f6f8fa;
+    --clipargo-fg-color: #1f2329;
+    --clipargo-dim-fg-color: #565f6b;
+    --clipargo-faint-fg-color: #68717e;
+    --clipargo-surface-color: #ffffff;
+    --clipargo-accent-color: #0080ad;
+    --clipargo-selected-bg-color: alpha(#0670b8, 0.14);
+    --clipargo-destructive-color: #c62828;
+    --clipargo-warning-color: #9a6700;
+    --clipargo-shadow-color: alpha(black, 0.18);
+    --clipargo-dimming-color: alpha(black, 0.3);
 }
 
-window.clipleaf-window {
+window.clipargo-window {
     background: transparent;
 }
 
-/* Every tooltip is our own .clipleaf-tooltip label, which draws the bubble. */
+/* Every tooltip is our own .clipargo-tooltip label, which draws the bubble. */
 tooltip {
     background: none;
     border: none;
@@ -27,19 +27,19 @@ tooltip {
     padding: 0;
 }
 
-.clipleaf-tooltip {
-    background-color: var(--clipleaf-surface-color);
-    color: var(--clipleaf-fg-color);
-    border: 1px solid alpha(var(--clipleaf-fg-color), 0.15);
+.clipargo-tooltip {
+    background-color: var(--clipargo-surface-color);
+    color: var(--clipargo-fg-color);
+    border: 1px solid alpha(var(--clipargo-fg-color), 0.15);
     border-radius: 6px;
     padding: 4px 8px;
 }
 
 /* ---- Card ---- */
 
-.clipleaf-card {
-    background: var(--clipleaf-bg-color);
-    color: var(--clipleaf-fg-color);
+.clipargo-card {
+    background: var(--clipargo-bg-color);
+    color: var(--clipargo-fg-color);
     /* the edge is a shadow, not a border: a 1px border moves everything inside by 1.5 device
        pixels at a 1.5 scale, so edges inside fall between pixels */
     border: none;
@@ -47,17 +47,17 @@ tooltip {
     padding: 6px;
     min-width: 380px;
     min-height: 460px;
-    box-shadow: 0 0 0 1px alpha(var(--clipleaf-fg-color), 0.12), 0 8px 24px var(--clipleaf-shadow-color);
+    box-shadow: 0 0 0 1px alpha(var(--clipargo-fg-color), 0.12), 0 8px 24px var(--clipargo-shadow-color);
 }
 
-.clipleaf-header {
+.clipargo-header {
     padding: 4px 6px;
 }
 
 /* Shown while the config file is invalid and the defaults are used; the reason is on hover. */
-.clipleaf-config-warning {
-    color: var(--clipleaf-warning-color);
-    background: alpha(var(--clipleaf-warning-color), 0.12);
+.clipargo-config-warning {
+    color: var(--clipargo-warning-color);
+    background: alpha(var(--clipargo-warning-color), 0.12);
     border-radius: 6px;
     padding: 4px 8px;
     margin: 0 6px;
@@ -66,66 +66,66 @@ tooltip {
 /* ---- Search ---- */
 
 /* Flat: the placeholder is the "type to search" hint, and typing never changes the look. */
-.clipleaf-search-field {
-    color: var(--clipleaf-fg-color);
+.clipargo-search-field {
+    color: var(--clipargo-fg-color);
     background: none;
     border: none;
     box-shadow: none;
     outline: none;
-    caret-color: var(--clipleaf-accent-color);
+    caret-color: var(--clipargo-accent-color);
 }
 
 /* No cursor until you type or click the field. */
-.clipleaf-search-field._idle {
+.clipargo-search-field._idle {
     caret-color: transparent;
 }
 
 /* A border in the accent once you type or click - an inset shadow, so nothing moves. */
-.clipleaf-search-field {
+.clipargo-search-field {
     border-radius: 10px;
     transition: background-color 200ms ease-out, box-shadow 200ms ease-out;
 }
 
-.clipleaf-search-field._instant {
+.clipargo-search-field._instant {
     transition: none;
 }
 
-.clipleaf-search-field:not(._idle) {
-    background-color: alpha(var(--clipleaf-accent-color), 0.04);
-    box-shadow: inset 0 0 0 1px alpha(var(--clipleaf-accent-color), 0.55);
+.clipargo-search-field:not(._idle) {
+    background-color: alpha(var(--clipargo-accent-color), 0.04);
+    box-shadow: inset 0 0 0 1px alpha(var(--clipargo-accent-color), 0.55);
 }
 
-.clipleaf-search-field text placeholder,
-.clipleaf-search-field image {
-    color: var(--clipleaf-faint-fg-color);
+.clipargo-search-field text placeholder,
+.clipargo-search-field image {
+    color: var(--clipargo-faint-fg-color);
 }
 
-.clipleaf-search-field text selection {
-    background-color: alpha(var(--clipleaf-accent-color), 0.3);
-    color: var(--clipleaf-fg-color);
+.clipargo-search-field text selection {
+    background-color: alpha(var(--clipargo-accent-color), 0.3);
+    color: var(--clipargo-fg-color);
 }
 
-.clipleaf-clear-button {
+.clipargo-clear-button {
     min-height: 22px;
     min-width: 22px;
     padding: 0;
-    color: var(--clipleaf-dim-fg-color);
+    color: var(--clipargo-dim-fg-color);
 }
 
-.clipleaf-auto-paste-button {
+.clipargo-auto-paste-button {
     min-height: 22px;
     min-width: 22px;
     padding: 0;
-    color: var(--clipleaf-dim-fg-color);
+    color: var(--clipargo-dim-fg-color);
 }
 
-.clipleaf-auto-paste-button:checked {
+.clipargo-auto-paste-button:checked {
     background: none;
-    color: var(--clipleaf-accent-color);
+    color: var(--clipargo-accent-color);
 }
 
-.clipleaf-clear-button:hover {
-    color: var(--clipleaf-destructive-color);
+.clipargo-clear-button:hover {
+    color: var(--clipargo-destructive-color);
 }
 
 /* ---- Connection dot (debug builds only) ---- */
@@ -151,32 +151,32 @@ tooltip {
 
 /* ---- List ---- */
 
-.clipleaf-list {
+.clipargo-list {
     min-height: 400px;
     background: transparent;
 }
 
-.clipleaf-list scrollbar {
+.clipargo-list scrollbar {
     background: transparent;
     border: none;
 }
 
-.clipleaf-list scrollbar slider {
-    background-color: alpha(var(--clipleaf-fg-color), 0.25);
+.clipargo-list scrollbar slider {
+    background-color: alpha(var(--clipargo-fg-color), 0.25);
     border-radius: 9999px;
     min-width: 4px;
 }
 
-.clipleaf-list scrollbar slider:hover {
-    background-color: alpha(var(--clipleaf-fg-color), 0.4);
+.clipargo-list scrollbar slider:hover {
+    background-color: alpha(var(--clipargo-fg-color), 0.4);
 }
 
-.clipleaf-list > listview {
+.clipargo-list > listview {
     background: transparent;
     color: inherit;
 }
 
-.clipleaf-list row {
+.clipargo-list row {
     margin: 1px 2px;
     padding: 0;
     border-radius: 6px;
@@ -184,42 +184,42 @@ tooltip {
     outline: none;
 }
 
-.clipleaf-list row:hover {
-    background-color: alpha(var(--clipleaf-fg-color), 0.04);
+.clipargo-list row:hover {
+    background-color: alpha(var(--clipargo-fg-color), 0.04);
 }
 
-.clipleaf-list row:selected {
-    background-color: var(--clipleaf-selected-bg-color);
-    box-shadow: inset 0 0 0 1px alpha(var(--clipleaf-accent-color), 0.55);
+.clipargo-list row:selected {
+    background-color: var(--clipargo-selected-bg-color);
+    box-shadow: inset 0 0 0 1px alpha(var(--clipargo-accent-color), 0.55);
     color: inherit;
 }
 
 /* ---- Items ---- */
 
 /* the row's radius, so the pinned bar follows the row's hover and selection box */
-.clipleaf-item {
+.clipargo-item {
     padding: 6px 10px;
     border-radius: 6px;
 }
 
 /* on the right edge, next to the pin button */
-.clipleaf-item.pinned {
-    box-shadow: inset -3px 0 0 var(--clipleaf-accent-color);
+.clipargo-item.pinned {
+    box-shadow: inset -3px 0 0 var(--clipargo-accent-color);
 }
 
-.clipleaf-item-text {
-    color: var(--clipleaf-fg-color);
+.clipargo-item-text {
+    color: var(--clipargo-fg-color);
 }
 
-.clipleaf-item-kind-label {
-    color: var(--clipleaf-fg-color);
+.clipargo-item-kind-label {
+    color: var(--clipargo-fg-color);
     font-size: 0.9em;
     font-weight: 600;
     margin-top: 2px;
     margin-right: 6px;
 }
 
-.clipleaf-kind-button {
+.clipargo-kind-button {
     margin-top: 2px;
     margin-right: 8px;
     padding: 0 6px;
@@ -228,65 +228,65 @@ tooltip {
     border-radius: 999px;
     border: none;
     box-shadow: none;
-    background: alpha(var(--clipleaf-accent-color), 0.16);
-    color: var(--clipleaf-accent-color);
+    background: alpha(var(--clipargo-accent-color), 0.16);
+    color: var(--clipargo-accent-color);
     font-size: 0.6em;
     letter-spacing: 2px;
 }
 
-.clipleaf-kind-button:hover {
-    background: alpha(var(--clipleaf-accent-color), 0.28);
+.clipargo-kind-button:hover {
+    background: alpha(var(--clipargo-accent-color), 0.28);
 }
 
 /* the default: every type restored */
-.clipleaf-kind-default-dot {
-    color: var(--clipleaf-dim-fg-color);
+.clipargo-kind-default-dot {
+    color: var(--clipargo-dim-fg-color);
 }
 
-.clipleaf-item-info {
-    color: var(--clipleaf-dim-fg-color);
+.clipargo-item-info {
+    color: var(--clipargo-dim-fg-color);
     font-size: smaller;
     margin-top: 2px;
 }
 
 /* switching an item's kind: in from the right for the next one, from the left for the previous */
-@keyframes clipleaf-slide-next {
+@keyframes clipargo-slide-next {
     from { transform: translateX(16px); opacity: 0; }
     to { transform: none; opacity: 1; }
 }
 
-@keyframes clipleaf-slide-next-alt {
+@keyframes clipargo-slide-next-alt {
     from { transform: translateX(16px); opacity: 0; }
     to { transform: none; opacity: 1; }
 }
 
-@keyframes clipleaf-slide-prev {
+@keyframes clipargo-slide-prev {
     from { transform: translateX(-16px); opacity: 0; }
     to { transform: none; opacity: 1; }
 }
 
-@keyframes clipleaf-slide-prev-alt {
+@keyframes clipargo-slide-prev-alt {
     from { transform: translateX(-16px); opacity: 0; }
     to { transform: none; opacity: 1; }
 }
 
-.clipleaf-slide-next { animation: clipleaf-slide-next 150ms ease-out; }
-.clipleaf-slide-next._clipleaf-slide-alt { animation-name: clipleaf-slide-next-alt; }
-.clipleaf-slide-prev { animation: clipleaf-slide-prev 150ms ease-out; }
-.clipleaf-slide-prev._clipleaf-slide-alt { animation-name: clipleaf-slide-prev-alt; }
+.clipargo-slide-next { animation: clipargo-slide-next 150ms ease-out; }
+.clipargo-slide-next._clipargo-slide-alt { animation-name: clipargo-slide-next-alt; }
+.clipargo-slide-prev { animation: clipargo-slide-prev 150ms ease-out; }
+.clipargo-slide-prev._clipargo-slide-alt { animation-name: clipargo-slide-prev-alt; }
 
-.clipleaf-item-time {
-    color: var(--clipleaf-dim-fg-color);
+.clipargo-item-time {
+    color: var(--clipargo-dim-fg-color);
     font-size: smaller;
     margin-top: 2px;
 }
 
-.clipleaf-item-thumbnail.pending,
-.clipleaf-item-thumbnail.unavailable {
-    background: alpha(var(--clipleaf-fg-color), 0.08);
+.clipargo-item-thumbnail.pending,
+.clipargo-item-thumbnail.unavailable {
+    background: alpha(var(--clipargo-fg-color), 0.08);
 }
 
-.clipleaf-item-button {
+.clipargo-item-button {
     margin-left: 6px;
     padding: 2px;
     min-height: 0;
@@ -294,95 +294,95 @@ tooltip {
     background: none;
     border: none;
     box-shadow: none;
-    color: var(--clipleaf-dim-fg-color);
+    color: var(--clipargo-dim-fg-color);
 }
 
-.clipleaf-pin-button:hover,
-.clipleaf-item.pinned .clipleaf-pin-button {
-    color: var(--clipleaf-accent-color);
+.clipargo-pin-button:hover,
+.clipargo-item.pinned .clipargo-pin-button {
+    color: var(--clipargo-accent-color);
 }
 
-.clipleaf-delete-button:hover {
-    color: var(--clipleaf-destructive-color);
+.clipargo-delete-button:hover {
+    color: var(--clipargo-destructive-color);
 }
 
 /* ---- Footer ---- */
 
-.clipleaf-footer {
+.clipargo-footer {
     border-spacing: 4px;
     padding-top: 8px;
 }
 
-.clipleaf-count {
-    color: var(--clipleaf-dim-fg-color);
+.clipargo-count {
+    color: var(--clipargo-dim-fg-color);
     font-size: smaller;
 }
 
-.clipleaf-pages {
+.clipargo-pages {
     border-spacing: 2px;
 }
 
-.clipleaf-page-button {
+.clipargo-page-button {
     border-radius: 4px;
     min-height: 22px;
     min-width: 22px;
     padding: 0 6px;
-    color: var(--clipleaf-dim-fg-color);
+    color: var(--clipargo-dim-fg-color);
     font-size: smaller;
 }
 
-.clipleaf-page-button.current {
-    background-color: var(--clipleaf-selected-bg-color);
-    color: var(--clipleaf-fg-color);
+.clipargo-page-button.current {
+    background-color: var(--clipargo-selected-bg-color);
+    color: var(--clipargo-fg-color);
 }
 
 /* ---- Messages: empty history, no matches, connecting ---- */
 
-.clipleaf-message {
-    color: var(--clipleaf-faint-fg-color);
+.clipargo-message {
+    color: var(--clipargo-faint-fg-color);
 }
 
 /* ---- Clear dialog ---- */
 
-.clipleaf-dialog-dimming {
-    background: var(--clipleaf-dimming-color);
+.clipargo-dialog-dimming {
+    background: var(--clipargo-dimming-color);
     border-radius: 10px;
 }
 
-.clipleaf-dialog {
-    background: var(--clipleaf-surface-color);
-    border: 1px solid alpha(var(--clipleaf-fg-color), 0.12);
+.clipargo-dialog {
+    background: var(--clipargo-surface-color);
+    border: 1px solid alpha(var(--clipargo-fg-color), 0.12);
     border-radius: 8px;
     padding: 16px;
     border-spacing: 14px;
     min-width: 240px;
 }
 
-.clipleaf-dialog-text {
-    color: var(--clipleaf-fg-color);
+.clipargo-dialog-text {
+    color: var(--clipargo-fg-color);
 }
 
-.clipleaf-dialog-buttons {
+.clipargo-dialog-buttons {
     border-spacing: 8px;
 }
 
-.clipleaf-cancel-button,
-.clipleaf-confirm-button {
+.clipargo-cancel-button,
+.clipargo-confirm-button {
     border-radius: 6px;
 }
 
-.clipleaf-cancel-button {
-    background: alpha(var(--clipleaf-fg-color), 0.08);
-    color: var(--clipleaf-fg-color);
+.clipargo-cancel-button {
+    background: alpha(var(--clipargo-fg-color), 0.08);
+    color: var(--clipargo-fg-color);
     border: none;
     box-shadow: none;
 }
 
-.clipleaf-cancel-button:hover {
-    background: alpha(var(--clipleaf-fg-color), 0.14);
+.clipargo-cancel-button:hover {
+    background: alpha(var(--clipargo-fg-color), 0.14);
 }
 
-.clipleaf-confirm-button {
-    background: var(--clipleaf-destructive-color);
-    color: var(--clipleaf-bg-color);
+.clipargo-confirm-button {
+    background: var(--clipargo-destructive-color);
+    color: var(--clipargo-bg-color);
 }

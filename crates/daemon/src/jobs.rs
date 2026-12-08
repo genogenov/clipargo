@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clipleaf_core::{ffi::event_fd::EventFd, log_debug, log_error};
+use clipargo_core::{ffi::event_fd::EventFd, log_debug, log_error};
 
 pub const MAX_JOBS: usize = 8;
 
@@ -210,7 +210,7 @@ impl AsFd for JobList {
 mod tests {
     use std::io::PipeReader;
 
-    use clipleaf_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
+    use clipargo_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
 
     use super::*;
 

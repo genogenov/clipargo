@@ -6,7 +6,7 @@ use std::{
     path::Path,
 };
 
-use clipleaf_core::{log_debug, log_error, log_warn};
+use clipargo_core::{log_debug, log_error, log_warn};
 
 use crate::storage::wal::{
     encoder::{HEADER_LEN, Header, MAX_RECORD_LEN, decode_header, encode_header},

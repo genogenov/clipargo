@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::io::Result;
 
-use clipleaf_core::{Colors, LOGGER};
+use clipargo_core::{Colors, LOGGER};
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum StartState {

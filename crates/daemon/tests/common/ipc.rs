@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clipleaf_ipc::{
+use clipargo_ipc::{
     frame::frame_reader::FrameReader,
     protocol::{
         Message,
@@ -83,9 +83,9 @@ pub fn connect(daemon: &mut Daemon) -> UnixStream {
             Err(e) => panic!("connect {}: {e}", daemon.socket().display()),
         }
         if let Some(status) = daemon.exited() {
-            panic!("clipleafd exited ({status}) before it listened on its socket");
+            panic!("clipargod exited ({status}) before it listened on its socket");
         }
-        assert!(start.elapsed() < WAIT, "clipleafd never listened on {}", daemon.socket().display());
+        assert!(start.elapsed() < WAIT, "clipargod never listened on {}", daemon.socket().display());
         thread::sleep(Duration::from_millis(1));
     }
 }
@@ -136,7 +136,7 @@ impl Conn {
     pub fn recv(&mut self) -> Frame {
         loop {
             if let Some(res) = self.reader.next_frame() {
-                let (h, body) = res.expect("a frame from clipleafd");
+                let (h, body) = res.expect("a frame from clipargod");
                 assert_eq!(h.len as usize, body.len());
                 return Frame {
                     msg_type: h.msg_type,
@@ -145,9 +145,9 @@ impl Conn {
                 };
             }
             match self.reader.fill_from(&mut self.stream) {
-                Ok(0) => panic!("clipleafd closed the connection, expected a frame"),
+                Ok(0) => panic!("clipargod closed the connection, expected a frame"),
                 Ok(_) => {}
-                Err(e) => panic!("no frame from clipleafd: {e}"),
+                Err(e) => panic!("no frame from clipargod: {e}"),
             }
         }
     }

@@ -1,6 +1,6 @@
 # Roadmap
 
-- History service `clipleafd`
+- History service `clipargod`
   - Search the full content of every entry, not only its preview (`inline_max_bytes`)
   - More settings: a per-entry size limit, image type preferences, extra fetched types, BLAKE3 hashing, a preview length separate from `inline_max_bytes`
   - Restart into a changed `config.toml` on its own, without `systemctl --user reload`
@@ -11,7 +11,7 @@
   - Restore to the primary selection, and a status request, over the IPC protocol
   - Benchmarks: the time from a copy until it is recorded
   - Consider an xkb keymap parser, so auto-paste finds the V key in any layout and Dvorak, bépo or Workman need no `paste.v_keycode`
-- Popup `clipleaf-default-gui`
+- Popup `clipargo-default-gui`
   - The history limit and the history service's state in the popup
   - Restart into a changed `config.toml` on its own
   - Live reload of `style.css`
@@ -23,7 +23,7 @@
   - Text, image and file entries
   - The copy and paste options that make sense: primary selection, paste as plain text, pick a MIME type
   - A few styling options in TOML
-- `clipleafctl`
+- `clipargoctl`
   - Control the history service from scripts: status, list, search, print, restore, pin, delete and clear entries
   - Output for dmenu-style pickers like fuzzel, rofi and wofi
 - `copy`
@@ -37,7 +37,7 @@
 
 - Search: full case folding, so "strasse" finds "Straße" and "file" finds "ﬁle" (ligatures from PDFs)
 - Clipboard syncing across devices
-- `clipleafctl --json` output for scripts
+- `clipargoctl --json` output for scripts
 - `paste -t text`: the best text type
 - `paste -t image`: the first offered type with that prefix
 - `paste > shot.png`: pick the MIME type from the output file name

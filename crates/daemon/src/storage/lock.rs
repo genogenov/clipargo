@@ -16,6 +16,6 @@ pub fn lock_file(path: &Path, mode: u32) -> io::Result<File> {
     match file.try_lock() {
         Ok(()) => Ok(file),
         Err(std::fs::TryLockError::Error(e)) => Err(io::Error::new(e.kind(), format!("Failed to lock file {} : {}", path.display(), e))),
-        Err(std::fs::TryLockError::WouldBlock) => Err(io::Error::new(io::ErrorKind::ResourceBusy, "another clipleafd already running")),
+        Err(std::fs::TryLockError::WouldBlock) => Err(io::Error::new(io::ErrorKind::ResourceBusy, "another clipargod already running")),
     }
 }

@@ -15,14 +15,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clipleaf_ipc::{
+use clipargo_ipc::{
     client::{Client, error::ClientError},
     protocol::{
         handshake::{ErrorCode, Hello, HelloReply},
         v1::models::{Paste, PasteReply, SentShortcut, Shortcut},
     },
 };
-use clipleaf_test_common::raw::wire;
+use clipargo_test_common::raw::wire;
 use common::{
     input::*,
     ipc::{Conn, GUARD, connect, frame},

@@ -3,9 +3,9 @@
 
 use std::io;
 
-use clipleaf_core::{WlBufferedStream, WlSessionEvent, WlSessionManager};
-pub use clipleaf_test_common::raw::proto::*;
-use clipleaf_test_common::raw::{
+use clipargo_core::{WlBufferedStream, WlSessionEvent, WlSessionManager};
+pub use clipargo_test_common::raw::proto::*;
+use clipargo_test_common::raw::{
     self, Batch, RawCompositor, RawPeer,
     wire::{self, Request},
 };

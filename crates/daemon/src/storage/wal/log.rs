@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clipleaf_core::{log_debug, log_error, log_info, log_warn};
+use clipargo_core::{log_debug, log_error, log_info, log_warn};
 
 use crate::{
     index::Item,

@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use clipleaf_core::{ContentKind, Mime, MimeKind, WlDataControlOffer, WlDataControlSource, WlSessionManager, mime_types::TEXT_MIME_TYPES};
+use clipargo_core::{ContentKind, Mime, MimeKind, WlDataControlOffer, WlDataControlSource, WlSessionManager, mime_types::TEXT_MIME_TYPES};
 
 use crate::{offer::serve::ServeJob, storage::Entry};
 
@@ -33,7 +33,7 @@ pub struct DataOwner {
 impl DataOwner {
     pub fn new() -> Self {
         Self {
-            marker: format!("x-clipleaf/{:08x}", RandomState::new().build_hasher().finish() as u32),
+            marker: format!("x-clipargo/{:08x}", RandomState::new().build_hasher().finish() as u32),
             clipboard: None,
             primary: None,
         }
