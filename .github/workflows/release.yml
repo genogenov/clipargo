@@ -1,19 +1,32 @@
 name: Release
 
-# Runs on a pushed tag vX.Y.Z (cargo release tag + push). Builds the release files, attests them,
-# and publishes a GitHub Release whose text is the vX.Y.Z section of CHANGELOG.md.
-# With immutable releases on, a published release can't change: everything is uploaded to a
-# draft first and the draft is published last.
+# A pushed tag vX.Y.Z (cargo release tag + push) builds the release files, attests them, and
+# publishes a GitHub Release whose text is the vX.Y.Z section of CHANGELOG.md. With immutable
+# releases on, a published release can't change: everything is uploaded to a draft first and
+# the draft is published last.
+# Run from the Actions tab ("Run workflow"):
+# - without a tag: a dry run of the chosen branch, the same files kept as run artifacts, nothing
+#   attested or published;
+# - with an existing tag: releases that tag exactly as its push would have (for a tag whose push
+#   ran no workflow or a broken one).
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to release (vX.Y.Z); empty = dry run, nothing published"
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  # The tag being released; empty for a dry run.
+  TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
   # Pinned so a rebuild of the tag gives the same bytes; raise it with each release.
   RUST_VERSION: "1.100.1"
   CARGO_ABOUT_VERSION: "0.9.3"
@@ -26,30 +39,39 @@ defaults:
 jobs:
   source:
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
       - run: rustup toolchain install "$RUST_VERSION" --profile minimal && rustup default "$RUST_VERSION"
-      - name: The tag matches the workspace version
+      - name: Workspace version
+        id: version
         run: |
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "tag $GITHUB_REF_NAME, workspace version $version"; exit 1
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ -n "$TAG" ] && [ "v$version" != "$TAG" ]; then
+            echo "tag $TAG, workspace version $version"; exit 1
           fi
       - name: Source and vendored dependencies
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          version=${GITHUB_REF_NAME#v}
           mkdir out
-          git archive --format=tar.gz --prefix="clipargo-$version/" -o "out/clipargo-$version.tar.gz" "$GITHUB_REF_NAME"
+          git archive --format=tar.gz --prefix="clipargo-$VERSION/" -o "out/clipargo-$VERSION.tar.gz" HEAD
           cargo vendor --locked vendor > /dev/null
           tar --sort=name --mtime="@$(git log -1 --format=%ct)" --owner=0 --group=0 --numeric-owner -cf - vendor \
-            | xz -T1 > "out/clipargo-$version-vendor.tar.xz"
+            | xz -T1 > "out/clipargo-$VERSION-vendor.tar.xz"
       - run: cargo install cargo-about --locked --version "$CARGO_ABOUT_VERSION"
       - name: Third-party licenses
         run: cargo about generate --workspace --locked about.hbs -o out/THIRD-PARTY-LICENSES.html
       # Here, not in the release job: tools from crates.io never run next to the write token.
       - run: cargo install parse-changelog --locked --version "$PARSE_CHANGELOG_VERSION"
+      # A dry run reports a missing section without failing.
       - name: Release notes from CHANGELOG.md
-        run: parse-changelog CHANGELOG.md "${GITHUB_REF_NAME#v}" > notes.md
+        continue-on-error: ${{ env.TAG == '' }}
+        run: parse-changelog CHANGELOG.md "${{ steps.version.outputs.version }}" > notes.md
       - uses: actions/upload-artifact@v7
         with:
           name: source
@@ -76,6 +98,8 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends build-essential pkg-config curl ca-certificates git xz-utils libgtk-4-dev libgtk4-layer-shell-dev
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
       - name: Rust toolchain
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUST_VERSION"
@@ -84,15 +108,17 @@ jobs:
         run: |
           # Embedded source paths (panic locations) must not depend on the build directory.
           export RUSTFLAGS="--remap-path-prefix=$PWD=/build --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$(rustc --print sysroot)/lib/rustlib/src/rust=/rustc/src"
-          export CLIPARGO_COMMIT="${GITHUB_SHA::7}"
+          export CLIPARGO_COMMIT="$(git rev-parse --short=7 HEAD)"
           cargo build --release --locked -p clipargod -p clipargo-copy -p clipargo-paste -p clipargo-default-gui
       - uses: actions/download-artifact@v8
         with:
           name: source
           path: source
       - name: Package
+        env:
+          VERSION: ${{ needs.source.outputs.version }}
         run: |
-          name="clipargo-${GITHUB_REF_NAME#v}-${{ matrix.arch }}-linux"
+          name="clipargo-$VERSION-${{ matrix.arch }}-linux"
           mkdir -p "$name/docs"
           cp target/release/{clipargod,clipargo-copy,clipargo-paste,clipargo-default-gui,clipargo-default-gui-ctl} "$name/"
           cp README.md LICENSE-MIT LICENSE-APACHE source/THIRD-PARTY-LICENSES.html dist/systemd/clipargod.service crates/gui/themes/dark.css "$name/"
@@ -106,6 +132,7 @@ jobs:
           path: out/*
 
   release:
+    if: github.event_name == 'push' || inputs.tag != ''
     needs: [source, binaries]
     runs-on: ubuntu-24.04
     permissions:
@@ -115,13 +142,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ env.TAG }}
           fetch-depth: 0
           persist-credentials: false
       # The branch releases come from: the repository variable RELEASE_BRANCH, else main.
       - name: The tag is on the release branch
         env:
           RELEASE_BRANCH: ${{ vars.RELEASE_BRANCH || 'main' }}
-        run: git merge-base --is-ancestor "$GITHUB_SHA" "origin/$RELEASE_BRANCH"
+        run: git merge-base --is-ancestor "$TAG^{commit}" "origin/$RELEASE_BRANCH"
       - uses: actions/download-artifact@v8
         with:
           name: source
@@ -143,6 +171,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "clipargo ${GITHUB_REF_NAME#v}" --notes-file notes.md
-          gh release upload "$GITHUB_REF_NAME" out/*
-          gh release edit "$GITHUB_REF_NAME" --draft=false
+          gh release create "$TAG" --draft --verify-tag --title "clipargo ${TAG#v}" --notes-file notes.md
+          gh release upload "$TAG" out/*
+          gh release edit "$TAG" --draft=false
