@@ -83,7 +83,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "clipargo-copy"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clipargo-core",
  "clipargo-test-common",
@@ -91,14 +91,14 @@ dependencies = [
 
 [[package]]
 name = "clipargo-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clipargo-test-common",
 ]
 
 [[package]]
 name = "clipargo-default-gui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clipargo-core",
  "clipargo-ipc",
@@ -114,7 +114,7 @@ dependencies = [
 
 [[package]]
 name = "clipargo-ipc"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clipargo-core",
  "clipargo-test-common",
@@ -125,7 +125,7 @@ dependencies = [
 
 [[package]]
 name = "clipargo-paste"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clipargo-core",
  "clipargo-test-common",
@@ -133,7 +133,7 @@ dependencies = [
 
 [[package]]
 name = "clipargo-test-common"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rustix",
  "wayland-protocols",
@@ -142,7 +142,7 @@ dependencies = [
 
 [[package]]
 name = "clipargod"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clipargo-core",
  "clipargo-ipc",
