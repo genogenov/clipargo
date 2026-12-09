@@ -1,0 +1,22 @@
+name: PR title
+
+# The PR title becomes the squash-merge commit on main, so it must follow .commitlintrc.yml.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-title:
+    timeout-minutes: 5
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock @commitlint/cli@21.3.0 @commitlint/config-conventional@21.3.0
+      - env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: printf '%s\n' "$PR_TITLE" | npx --no-install commitlint --verbose
