@@ -151,3 +151,13 @@ jobs:
           if ldd target/release/clipargo-default-gui-ctl | grep -q -e gtk -e glib; then
             echo "clipargo-default-gui-ctl links GTK/GLib"; exit 1
           fi
+
+  # The single required check for main: fails if any job above failed or was cancelled.
+  # always(): without it this job is skipped when a dependency fails, and a skipped required check counts as passed.
+  ci-ok:
+    if: always()
+    needs: [check, msrv, musl-test, i686-test, s390x-test, cross-check, gui]
+    runs-on: ubuntu-24.04
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

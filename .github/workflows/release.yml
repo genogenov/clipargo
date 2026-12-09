@@ -110,8 +110,10 @@ jobs:
       - name: Build
         run: |
           # Embedded source paths (panic locations) must not depend on the build directory.
-          export RUSTFLAGS="--remap-path-prefix=$PWD=/build --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$(rustc --print sysroot)/lib/rustlib/src/rust=/rustc/src"
-          export CLIPARGO_COMMIT="$(git rev-parse --short=7 HEAD)"
+          sysroot="$(rustc --print sysroot)"
+          CLIPARGO_COMMIT="$(git rev-parse --short=7 HEAD)"
+          export RUSTFLAGS="--remap-path-prefix=$PWD=/build --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$sysroot/lib/rustlib/src/rust=/rustc/src"
+          export CLIPARGO_COMMIT
           cargo build --release --locked -p clipargod -p clipargo-copy -p clipargo-paste -p clipargo-default-gui
       - uses: actions/download-artifact@v8
         with:
