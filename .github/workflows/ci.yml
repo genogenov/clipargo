@@ -63,18 +63,23 @@ jobs:
 
   # Big-endian, the one left that distros build and test on (Debian, Fedora, Ubuntu, SUSE).
   # Built natively with the cross toolchain; qemu-user-binfmt runs every s390x binary, so the
-  # binaries the tests spawn run too. QEMU_LD_PREFIX points qemu at the s390x libc.
+  # binaries the tests spawn run too. Linked statically: no s390x loader to find, whatever the
+  # environment (the tests start binaries with a cleared one).
   s390x-test:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     env:
       CARGO_TARGET_S390X_UNKNOWN_LINUX_GNU_LINKER: s390x-linux-gnu-gcc
-      QEMU_LD_PREFIX: /usr/s390x-linux-gnu
+      CARGO_TARGET_S390X_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@v5
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-s390x-linux-gnu libc6-dev-s390x-cross qemu-user-binfmt
       - run: rustup toolchain install stable --profile minimal -t s390x-unknown-linux-gnu && rustup default stable
-      - run: cargo test --locked --target s390x-unknown-linux-gnu --workspace --exclude clipargo-default-gui
+      # Under qemu-user the kernel receives into qemu's own control buffer, so a 29-fd message is
+      # not reported as truncated (MSG_CTRUNC): that test runs on real kernels in the other jobs.
+      - run: >-
+          cargo test --locked --no-fail-fast --target s390x-unknown-linux-gnu --workspace --exclude clipargo-default-gui --
+          --skip more_than_28_fds_in_one_send_is_an_error_and_leaks_none
 
   cross-check:
     timeout-minutes: 15

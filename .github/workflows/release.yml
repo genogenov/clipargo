@@ -54,16 +54,16 @@ jobs:
           if [ -n "$TAG" ] && [ "v$version" != "$TAG" ]; then
             echo "tag $TAG, workspace version $version"; exit 1
           fi
-      - name: Source and vendored dependencies
+      # The source tarball is GitHub's own "Source code" archive of the tag.
+      - name: Vendored dependencies
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir out
-          git archive --format=tar.gz --prefix="clipargo-$VERSION/" -o "out/clipargo-$VERSION.tar.gz" HEAD
           cargo vendor --locked vendor > /dev/null
           tar --sort=name --mtime="@$(git log -1 --format=%ct)" --owner=0 --group=0 --numeric-owner -cf - vendor \
             | xz -T1 > "out/clipargo-$VERSION-vendor.tar.xz"
-      - run: cargo install cargo-about --locked --version "$CARGO_ABOUT_VERSION"
+      - run: cargo install cargo-about --locked --features cli --version "$CARGO_ABOUT_VERSION"
       - name: Third-party licenses
         run: cargo about generate --workspace --locked about.hbs -o out/THIRD-PARTY-LICENSES.html
       # Here, not in the release job: tools from crates.io never run next to the write token.
@@ -100,6 +100,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ env.TAG }}
+      # The checkout belongs to the runner user, not the container's root: without this, git
+      # refuses to run ("dubious ownership") and the commit and timestamps below come out empty.
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Rust toolchain
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUST_VERSION"
