@@ -1,0 +1,14 @@
+# Packit (https://packit.dev): every published GitHub release is built in the Copr project
+# ggenov/clipargo. Packit sets Version from the tag, so the spec needs no edit per release.
+specfile_path: dist/fedora/clipargo.spec
+upstream_tag_template: "v{version}"
+
+actions:
+  # Packit runs actions without a shell: bash expands the variable.
+  changelog-entry: bash -c 'echo "- Update to ${PACKIT_PROJECT_VERSION}"'
+
+jobs:
+  - job: copr_build
+    trigger: release
+    owner: ggenov
+    project: clipargo

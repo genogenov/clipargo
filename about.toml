@@ -1,5 +1,5 @@
 # cargo-about configuration: https://embarkstudios.github.io/cargo-about/
-# The release workflow renders about.hbs (cargo about init default) to THIRD-PARTY-LICENSES.html.
+# The release workflow renders about.hbs (plain text) to THIRD-PARTY-LICENSES.txt.
 accepted = [
     "MIT",
     "Apache-2.0",
