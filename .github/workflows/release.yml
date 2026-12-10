@@ -65,7 +65,7 @@ jobs:
             | xz -T1 > "out/clipargo-$VERSION-vendor.tar.xz"
       - run: cargo install cargo-about --locked --features cli --version "$CARGO_ABOUT_VERSION"
       - name: Third-party licenses
-        run: cargo about generate --workspace --locked about.hbs -o out/THIRD-PARTY-LICENSES.html
+        run: cargo about generate --workspace --locked about.hbs -o out/THIRD-PARTY-LICENSES.txt
       # Here, not in the release job: tools from crates.io never run next to the write token.
       - run: cargo install parse-changelog --locked --version "$PARSE_CHANGELOG_VERSION"
       # A dry run reports a missing section without failing.
@@ -124,10 +124,9 @@ jobs:
           VERSION: ${{ needs.source.outputs.version }}
         run: |
           name="clipargo-$VERSION-${{ matrix.arch }}-linux"
-          mkdir -p "$name/docs"
+          mkdir -p "$name"
           cp target/release/{clipargod,clipargo-copy,clipargo-paste,clipargo-default-gui,clipargo-default-gui-ctl} "$name/"
-          cp README.md LICENSE-MIT LICENSE-APACHE source/THIRD-PARTY-LICENSES.html dist/systemd/clipargod.service crates/gui/themes/dark.css "$name/"
-          cp docs/*.md "$name/docs/"
+          cp LICENSE-MIT LICENSE-APACHE source/THIRD-PARTY-LICENSES.txt dist/systemd/clipargod.service "$name/"
           mkdir out
           tar --sort=name --mtime="@$(git log -1 --format=%ct)" --owner=0 --group=0 --numeric-owner -cf - "$name" \
             | gzip -n > "out/$name.tar.gz"
