@@ -142,7 +142,7 @@ That's it: copy something, press the key, pick an entry. In the popup:
 | Esc | Clear the search; with no search text, close the popup |
 | Any other key | Types into the search, which filters the history as you type |
 
-**4. Optional: make the first open instant too.** The key starts the popup if it isn't running, and once started it stays in the background, so only the very first open waits for it to start. Starting it hidden with your session removes that wait, from your next login on:
+**4. Optional: make the first open instant too.** The bound key starts the popup if it isn't running, and once started it stays in the background. The first start warms up the GUI, and is slower. Starting it hidden with your session elliminates that:
 
 - **Hyprland:**
 
@@ -288,7 +288,7 @@ For a detailed explanation, see [Architecture](docs/ARCHITECTURE.md).
 
 ## Roadmap
 
-See [Roadmap](ROADMAP.md).
+See [Roadmap](docs/ROADMAP.md).
 
 ## License
 
