@@ -178,9 +178,41 @@ That's it: copy something, press the key, pick an entry. In the popup:
 
 ## Installation
 
-### From a package
+### Fedora
 
-Coming soon.
+For Fedora 44, 45 and Rawhide, on x86_64 and aarch64, from [COPR](https://copr.fedorainfracloud.org/coprs/ggenov/clipargo/):
+
+```sh
+sudo dnf copr enable ggenov/clipargo
+sudo dnf install clipargo
+```
+
+Updates come with `sudo dnf upgrade`. Only want the command-line tools? `sudo dnf install clipargo-cli` installs just `clipargo-copy` and `clipargo-paste`.
+
+To uninstall, remove the lines you added to your compositor's config (see the [quick start](#quick-start)), then:
+
+```sh
+sudo dnf remove clipargo clipargo-cli
+sudo dnf copr remove ggenov/clipargo
+```
+
+### Other distros
+
+Packages for Arch (AUR), Debian, Ubuntu, openSUSE and NixOS are coming. Until then, use the prebuilt binaries or build from source.
+
+### Prebuilt binaries
+
+Each [release](https://github.com/genogenov/clipargo/releases/latest) has a tarball for x86_64 and one for aarch64, for any distro with glibc ≥ 2.34. The popup also needs GTK ≥ 4.18 and gtk4-layer-shell ≥ 1.0.4 installed ([details](#requirements)).
+
+Download the tarball for your machine from the release, then unpack it and install it into `/usr/local`:
+
+```sh
+tar xf clipargo-*-x86_64-linux.tar.gz && cd clipargo-*-x86_64-linux    # aarch64: clipargo-*-aarch64-linux
+sudo install -Dm755 -t /usr/local/bin clipargod clipargo-copy clipargo-paste clipargo-default-gui clipargo-default-gui-ctl
+sudo install -Dm644 -t /usr/local/lib/systemd/user clipargod.service
+```
+
+To update, install a newer release's tarball the same way, then restart both programs. The files are where a build from source puts them, so the restart and uninstall steps under "Update or uninstall" below apply as they are.
 
 ### Build and install from source
 
