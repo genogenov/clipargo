@@ -2,6 +2,7 @@
 %bcond check 1
 
 Name:           clipargo
+# Packit sets Version from the release tag (.packit.yaml); this value is only used by builds by hand
 Version:        0.1.1
 Release:        1%{?dist}
 Summary:        Fast clipboard manager for Wayland: history daemon and popup
