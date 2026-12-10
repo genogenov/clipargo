@@ -261,6 +261,8 @@ fn pastes_beyond_the_pending_cap_get_eof_at_once_and_the_daemon_keeps_going() {
     let source = daemon.wait_restore();
 
     let busy: Vec<_> = (0..4).map(|_| daemon.paste_start(source.id, UTF8.as_bytes())).collect();
+    // The cap counts waiting jobs only: the 64 must come after the workers took the 4.
+    busy.iter().for_each(wait_served);
     let queued: Vec<_> = (0..64).map(|_| daemon.paste_start(source.id, UTF8.as_bytes())).collect();
     let started = Instant::now();
     let over = daemon.paste_start(source.id, UTF8.as_bytes());

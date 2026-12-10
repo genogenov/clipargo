@@ -846,6 +846,15 @@ pub fn cleared() -> Vec<u8> {
     selection(0)
 }
 
+/// Waits until the daemon writes into `pipe`, without reading: a serve worker has taken that paste.
+pub fn wait_served(pipe: &fs::File) {
+    let mut fds = [PollFd::new(pipe.as_fd(), PollEvents::IN)];
+    assert!(
+        matches!(poll(&mut fds, Some(WAIT)), Ok(PollResult::Ready(_))),
+        "the paste was never served"
+    );
+}
+
 /// Reads until EOF, waiting at most `WAIT` for each chunk.
 pub fn read_to_eof(mut pipe: fs::File) -> Vec<u8> {
     let mut out = Vec::new();
