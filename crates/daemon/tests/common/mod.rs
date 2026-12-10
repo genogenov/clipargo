@@ -6,9 +6,11 @@
 //! only so a hang fails. The state dir can outlive one daemon, so a test can stop it (SIGKILL,
 //! the same as a crash) and start the next one on the same history.
 //!
-//! The history itself isn't readable until step 4's IPC, so a test asks it by copying: a copy
-//! of an entry that is in the history is a duplicate (a Touch record), anything else is a new
-//! entry (an Insert record). Set `CLIPARGO_TEST_LOG=debug` to see the daemon's stderr.
+//! A test can ask the history by copying: a copy of an entry that is in the history is a
+//! duplicate (a Touch record), anything else is a new entry (an Insert record). The daemon logs a
+//! change before it publishes it to IPC requests, so `copy_new`, `copy_dup` and `has` also wait
+//! for the change's event on a subscribed connection (`observer`): a request sent after them sees
+//! the copy. Set `CLIPARGO_TEST_LOG=debug` to see the daemon's stderr.
 //!
 //! Every image type gets a Thumb record some time after its Insert, from one of two workers in
 //! any order, so `next_record` sets Thumb records aside (`thumbs`) and `wait_thumb` waits for
@@ -40,6 +42,10 @@ use std::{
 };
 
 use clipargo_core::ffi::poll::{PollEvents, PollFd, PollResult, poll};
+use clipargo_ipc::{
+    client::Client,
+    protocol::v1::models::{Event, Subscribe},
+};
 use clipargo_test_common::{
     bins::Guarded,
     raw::{
@@ -280,6 +286,9 @@ pub struct Daemon {
     child: Option<Guarded>,
     next_offer: u32,
     socket: PathBuf,
+    /// Subscribed IPC connection that `copy_new`, `copy_dup` and `has` wait on, opened at the
+    /// first of them.
+    observer: Option<Client>,
     comp: RawCompositor,
     _own_state: Option<StateDir>,
     _own_runtime: Option<RuntimeDir>,
@@ -349,6 +358,7 @@ impl Daemon {
             child: Some(Guarded::new(child)),
             next_offer: SERVER_ID_START,
             socket: runtime.socket(),
+            observer: None,
             comp,
             _own_state: None,
             _own_runtime: None,
@@ -396,6 +406,8 @@ impl Daemon {
         self.syncs.clear();
         self.fds.clear();
         self.next_offer = SERVER_ID_START;
+        // the restart closed the IPC connections too
+        self.observer = None;
         self.answer_connection();
         true
     }
@@ -693,27 +705,63 @@ impl Daemon {
 
     /// A copy that must become a new entry: returns its Insert record.
     pub fn copy_new(&mut self, types: &[(&str, &[u8])]) -> wal::Insert {
+        self.observe();
         self.copy(types);
-        self.next_insert()
+        let insert = self.next_insert();
+        self.wait_published(insert.id);
+        insert
     }
 
     /// A copy that must match an entry in the history: returns that entry's id.
     pub fn copy_dup(&mut self, types: &[(&str, &[u8])]) -> u64 {
+        self.observe();
         self.copy(types);
-        match self.next_record() {
+        let id = match self.next_record() {
             wal::Record::Touch { id, .. } => id,
             other => panic!("expected a Touch (a duplicate), got {other:?}"),
-        }
+        };
+        self.wait_published(id);
+        id
     }
 
     /// Whether these types are an entry in the history: copies them (so a missing one is
     /// added). Ask about missing ones last.
     pub fn has(&mut self, types: &[(&str, &[u8])]) -> bool {
+        self.observe();
         self.copy(types);
-        match self.next_record() {
-            wal::Record::Touch { .. } => true,
-            wal::Record::Insert(_) => false,
+        let (id, had) = match self.next_record() {
+            wal::Record::Touch { id, .. } => (id, true),
+            wal::Record::Insert(insert) => (insert.id, false),
             other => panic!("expected a Touch or an Insert, got {other:?}"),
+        };
+        self.wait_published(id);
+        had
+    }
+
+    /// Opens the subscribed `observer` connection unless it is open: before a copy, so the copy's
+    /// events come after the subscribe reply.
+    fn observe(&mut self) {
+        if self.observer.is_none() {
+            drop(ipc::connect(self)); // waits until the daemon listens
+            let mut client = Client::connect_handshake(&self.socket, 4096, 64 * 1024, Some(ipc::GUARD)).expect("handshake");
+            client.call(&Subscribe { thumbs: false }).expect("Subscribe");
+            self.observer = Some(client);
+        }
+    }
+
+    /// Waits for the event that adds or updates entry `id`: the daemon sends it once IPC
+    /// requests see the change.
+    fn wait_published(&mut self, id: u64) {
+        let observer = self.observer.as_mut().expect("observe() before the copy");
+        let start = Instant::now();
+        loop {
+            let remaining = WAIT.checked_sub(start.elapsed()).unwrap_or_else(|| panic!("entry {id} never published"));
+            match observer.next_event(Some(remaining)).expect("observer events") {
+                Some(Event::Added(e)) if e.entry.id == id => return,
+                Some(Event::Updated(e)) if e.entry.id == id => return,
+                Some(_) => {}
+                None => panic!("entry {id} never published"),
+            }
         }
     }
 
