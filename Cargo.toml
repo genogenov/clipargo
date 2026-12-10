@@ -6,7 +6,7 @@ members = ["crates/*"]
 default-members = ["crates/core", "crates/copy", "crates/paste", "crates/daemon", "crates/ipc"]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 # gtk4-layer-shell 0.9 (the popup) sets the floor; every Rust compiler still used to build
 # new distro packages is >= 1.95, except Ubuntu 26.04's default 1.93.1: don't raise it lightly.
