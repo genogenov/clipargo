@@ -1,7 +1,8 @@
 # clipargo
 
-**The ultimate clipboard manager for Linux on Wayland.**<br>
-Blazing fast and light. Up and running in minutes. Works with zero configuration, yet lets you customize its look and behavior in depth.
+**All-in-one clipboard manager for Linux on Wayland.**
+
+GTK4 popup, persistent history and command-line tools, with configurable look and behavior. Auto-paste that works even in terminals. Stores multiple data formats per copy. IPC protocol for extending it with your own scripts and UI.
 
 [![CI](https://github.com/genogenov/clipargo/actions/workflows/ci.yml/badge.svg)](https://github.com/genogenov/clipargo/actions/workflows/ci.yml)
 [![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-blue)](#license)
