@@ -2,6 +2,8 @@
 
 How clipargo is built: the components, how a copy travels through them, and the engineering choices behind each part, with the reasons for them.
 
+The clipboard side is built from scratch: clipargo has its own Wayland client, written in Rust against the wire protocol, with no libwayland. The core library and the copy and paste tools have zero dependencies: only Rust's standard library and hand-written bindings to the C library. The history service needs no libraries beyond the base system either.
+
 - [Components](#components)
 - [Tech stack](#tech-stack)
 - [The Wayland layer](#the-wayland-layer-clipargo-core)
