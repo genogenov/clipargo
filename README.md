@@ -179,6 +179,26 @@ That's it: copy something, press the key, pick an entry. In the popup:
 
 ## Installation
 
+### Arch Linux
+
+From the AUR, with an AUR helper such as yay:
+
+```sh
+yay -S clipargo-bin
+```
+
+Or built from source:
+
+```sh
+yay -S clipargo
+```
+
+Optionally, the command-line tools `clipargo-copy` and `clipargo-paste`:
+
+```sh
+yay -S clipargo-cli
+```
+
 ### Fedora
 
 For Fedora 44, 45 and Rawhide, on x86_64 and aarch64, from [COPR](https://copr.fedorainfracloud.org/coprs/ggenov/clipargo/):
@@ -199,7 +219,7 @@ sudo dnf copr remove ggenov/clipargo
 
 ### Other distros
 
-Packages for Arch (AUR), Debian, Ubuntu, openSUSE and NixOS are coming. Until then, use the prebuilt binaries or build from source.
+Packages for Debian, Ubuntu, openSUSE and NixOS are coming. Until then, use the prebuilt binaries or build from source.
 
 ### Prebuilt binaries
 
