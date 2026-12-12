@@ -73,19 +73,14 @@ clipargo is a set of small programs:
 From the AUR, with an AUR helper such as yay:
 
 ```sh
-yay -S clipargo-bin
+yay -S clipargo-bin    # prebuilt binaries, the command-line tools included
 ```
 
 Or built from source:
 
 ```sh
 yay -S clipargo
-```
-
-Optionally, the command-line tools `clipargo-copy` and `clipargo-paste`:
-
-```sh
-yay -S clipargo-cli
+yay -S clipargo-cli    # optional: the command-line tools clipargo-copy and clipargo-paste
 ```
 
 ### Fedora
