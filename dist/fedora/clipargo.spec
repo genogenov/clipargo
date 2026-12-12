@@ -21,7 +21,7 @@ BuildRequires:  pkgconfig(gtk4) >= 4.18
 BuildRequires:  pkgconfig(gtk4-layer-shell-0) >= 1.0.4
 BuildRequires:  systemd-rpm-macros
 
-Requires:       %{name}-cli%{?_isa} = %{version}-%{release}
+Recommends:     %{name}-cli%{?_isa} = %{version}-%{release}
 
 %global _description %{expand:
 clipargo is a clipboard manager for Wayland compositors that support the
