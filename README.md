@@ -66,117 +66,6 @@ clipargo is a set of small programs:
 | `clipargo-default-gui-ctl` | Opens and closes the popup; bind a key to it |
 | `clipargo-copy`, `clipargo-paste` | Copy and paste from the command line and scripts; they work without the others |
 
-## Quick start
-
-**1. Install clipargo:** see [Installation](#installation).
-
-**2. Start the history service** with your session. It's `clipargod`, the background program that records what you copy, so it must run for clipargo to remember anything. There are two ways to set it up: 1. as a systemd service, or 2. with your compositor's autostart.
-
-<details>
-<summary><b>1. systemd</b></summary>
-
-For a compositor that starts `graphical-session.target`, such as Hyprland, KDE Plasma, COSMIC, niri with `niri-session` or sway with uwsm ([others](docs/CONFIGURATION.md#clipargod-history-service)):
-
-```sh
-systemctl --user enable --now clipargod
-```
-
-</details>
-
-<details>
-<summary><b>2. Your compositor's autostart</b></summary>
-
-Hyprland:
-
-```ini
-exec-once = clipargod
-```
-
-or in a Lua config:
-
-```lua
-hl.on("hyprland.start", function() hl.exec_cmd("clipargod") end)
-```
-
-sway:
-
-```
-exec clipargod
-```
-
-niri:
-
-```kdl
-spawn-at-startup "clipargod"
-```
-
-Anything else: run it once when your session starts:
-
-```sh
-clipargod
-```
-
-</details>
-
-More details in [Configuration](docs/CONFIGURATION.md#clipargod-history-service).
-
-**3. Bind a key to the popup.** `clipargo-default-gui-ctl toggle` opens the popup, or closes it if it's open. These examples use Super+V, but any key you like works:
-
-| Compositor | Config line |
-| --- | --- |
-| Hyprland | `bind = SUPER, V, exec, clipargo-default-gui-ctl toggle` |
-| sway | `bindsym --no-warn $mod+v exec clipargo-default-gui-ctl toggle` (`--no-warn`: sway's default config binds $mod+v too) |
-| niri | `Mod+V { spawn "clipargo-default-gui-ctl" "toggle"; }` in `binds`, replacing niri's default `Mod+V` line |
-
-Other compositors: see [Configuration](docs/CONFIGURATION.md#clipargo-default-gui-popup).
-
-That's it: copy something, press the key, pick an entry. In the popup:
-
-| Key | Action |
-| --- | --- |
-| ↑ ↓ | Move between entries (Page Up and Page Down jump further) |
-| Enter | Pick the entry: it goes on the clipboard and is pasted into your app (auto-paste is on by default) |
-| Ctrl+P | Pin or unpin the entry |
-| Delete | Delete the entry (Shift+Delete when the search text has the cursor inside it) |
-| Ctrl+Shift+Delete | Clear the history, except pinned entries (press it again to confirm) |
-| Ctrl+Page Up, Ctrl+Page Down | Previous or next page |
-| Esc | Clear the search; with no search text, close the popup |
-| Any other key | Types into the search, which filters the history as you type |
-
-**4. Optional: make the first open instant too.** The bound key starts the popup if it isn't running, and once started it stays in the background. The first start warms up the GUI, and is slower. Starting it hidden with your session elliminates that:
-
-- **Hyprland:**
-
-  ```ini
-  exec-once = clipargo-default-gui
-  ```
-
-  or in a Lua config:
-
-  ```lua
-  hl.on("hyprland.start", function() hl.exec_cmd("clipargo-default-gui") end)
-  ```
-
-- **sway:**
-
-  ```
-  exec clipargo-default-gui
-  ```
-
-- **niri:**
-
-  ```kdl
-  spawn-at-startup "clipargo-default-gui"
-  ```
-
-- **Anything else:** run it once when your session starts:
-
-  ```sh
-  clipargo-default-gui
-  ```
-
-**5. Optional: make it yours.** Everything works without a config file. To change how it looks or behaves, see [Configuration](docs/CONFIGURATION.md) for the settings and [Styling](docs/STYLING.md) for colors, fonts and spacing.
-
 ## Installation
 
 ### Arch Linux
@@ -208,20 +97,16 @@ sudo dnf copr enable ggenov/clipargo
 sudo dnf install clipargo
 ```
 
-Updates come with `sudo dnf upgrade`. Only want the command-line tools? `sudo dnf install clipargo-cli` installs just `clipargo-copy` and `clipargo-paste`.
-
-To uninstall, remove the lines you added to your compositor's config (see the [quick start](#quick-start)), then:
-
-```sh
-sudo dnf remove clipargo clipargo-cli
-sudo dnf copr remove ggenov/clipargo
-```
+Only want the command-line tools? `sudo dnf install clipargo-cli` installs just `clipargo-copy` and `clipargo-paste`.
 
 ### Other distros
 
 Packages for Debian, Ubuntu, openSUSE and NixOS are coming. Until then, use the prebuilt binaries or build from source.
 
 ### Prebuilt binaries
+
+<details>
+<summary>For any distro with glibc ≥ 2.34, on x86_64 and aarch64</summary>
 
 Each [release](https://github.com/genogenov/clipargo/releases/latest) has a tarball for x86_64 and one for aarch64, for any distro with glibc ≥ 2.34. The popup also needs GTK ≥ 4.18 and gtk4-layer-shell ≥ 1.0.4 installed ([details](#requirements)).
 
@@ -235,7 +120,12 @@ sudo install -Dm644 -t /usr/local/lib/systemd/user clipargod.service
 
 To update, install a newer release's tarball the same way, then restart both programs. The files are where a build from source puts them, so the restart and uninstall steps under "Update or uninstall" below apply as they are.
 
+</details>
+
 ### Build and install from source
+
+<details>
+<summary>With Rust ≥ 1.93 and the GTK development files</summary>
 
 **1. Install the build dependencies:** Rust ≥ 1.93, a C compiler, pkg-config, git, and the development files of GTK ≥ 4.18 and gtk4-layer-shell ≥ 1.0.4 ([details](#requirements)).
 
@@ -287,6 +177,107 @@ sudo rm /usr/local/bin/{clipargod,clipargo-copy,clipargo-paste,clipargo-default-
 Also remove the lines you added to your compositor's config: the key binding, and any `clipargod` or `clipargo-default-gui` autostart lines. This keeps your history (`~/.local/state/clipargo`) and settings (`~/.config/clipargo`): delete those folders too to remove everything.
 
 </details>
+
+</details>
+
+## Quick start
+
+**1. Install clipargo:** see [Installation](#installation).
+
+**2. Start the history service** with your session. It's `clipargod`, the background program that records what you copy, so it must run for clipargo to remember anything. There are two ways to set it up: 1. as a systemd service, or 2. with your compositor's autostart.
+
+<details>
+<summary><b>1. systemd</b></summary>
+
+For a compositor that starts `graphical-session.target`, such as Hyprland, KDE Plasma, COSMIC, niri with `niri-session` or sway with uwsm ([others](docs/CONFIGURATION.md#clipargod-history-service)):
+
+```sh
+systemctl --user enable --now clipargod
+```
+
+</details>
+
+<details>
+<summary><b>2. Your compositor's autostart</b></summary>
+
+Hyprland:
+
+```lua
+hl.on("hyprland.start", function() hl.exec_cmd("clipargod") end)
+```
+
+sway:
+
+```
+exec clipargod
+```
+
+niri:
+
+```kdl
+spawn-at-startup "clipargod"
+```
+
+Anything else: run it once when your session starts:
+
+```sh
+clipargod
+```
+
+</details>
+
+More details in [Configuration](docs/CONFIGURATION.md#clipargod-history-service).
+
+**3. Bind a key to the popup.** `clipargo-default-gui-ctl toggle` opens the popup, or closes it if it's open. These examples use Super+V, but any key you like works:
+
+| Compositor | Config line |
+| --- | --- |
+| Hyprland | `hl.bind("SUPER + V", hl.dsp.exec_cmd("clipargo-default-gui-ctl toggle"))` |
+| sway | `bindsym --no-warn $mod+v exec clipargo-default-gui-ctl toggle` (`--no-warn`: sway's default config binds $mod+v too) |
+| niri | `Mod+V { spawn "clipargo-default-gui-ctl" "toggle"; }` in `binds`, replacing niri's default `Mod+V` line |
+
+Other compositors: see [Configuration](docs/CONFIGURATION.md#clipargo-default-gui-popup).
+
+That's it: copy something, press the key, pick an entry. In the popup:
+
+| Key | Action |
+| --- | --- |
+| ↑ ↓ | Move between entries (Page Up and Page Down jump further) |
+| Enter | Pick the entry: it goes on the clipboard and is pasted into your app (auto-paste is on by default) |
+| Ctrl+P | Pin or unpin the entry |
+| Delete | Delete the entry (Shift+Delete when the search text has the cursor inside it) |
+| Ctrl+Shift+Delete | Clear the history, except pinned entries (press it again to confirm) |
+| Ctrl+Page Up, Ctrl+Page Down | Previous or next page |
+| Esc | Clear the search; with no search text, close the popup |
+| Any other key | Types into the search, which filters the history as you type |
+
+**4. Optional: make the first open instant too.** The bound key starts the popup if it isn't running, and once started it stays in the background. The first start warms up the GUI, and is slower. Starting it hidden with your session eliminates that:
+
+- **Hyprland:**
+
+  ```lua
+  hl.on("hyprland.start", function() hl.exec_cmd("clipargo-default-gui") end)
+  ```
+
+- **sway:**
+
+  ```
+  exec clipargo-default-gui
+  ```
+
+- **niri:**
+
+  ```kdl
+  spawn-at-startup "clipargo-default-gui"
+  ```
+
+- **Anything else:** run it once when your session starts:
+
+  ```sh
+  clipargo-default-gui
+  ```
+
+**5. Optional: make it yours.** Everything works without a config file. To change how it looks or behaves, see [Configuration](docs/CONFIGURATION.md) for the settings and [Styling](docs/STYLING.md) for colors, fonts and spacing.
 
 ## Requirements
 

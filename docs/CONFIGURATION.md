@@ -11,7 +11,7 @@ Start it with the session, either from systemd or from your compositor (on distr
 | | |
 | --- | --- |
 | systemd | `systemctl --user enable --now clipargod`. The [service](../dist/systemd/clipargod.service) comes with the package, or with the [source install](../README.md#build-and-install-from-source). It needs a compositor that starts `graphical-session.target` (Hyprland, KDE Plasma, COSMIC, niri with `niri-session`, sway with sway-systemd or uwsm, labwc with `systemctl --user --no-block start labwc-session.target` in its autostart file, Wayfire with uwsm, river with uwsm and `uwsm finalize` in its init). sway, river and Wayfire started directly, without uwsm or sway-systemd, never starts that target: use its `exec` line instead |
-| Hyprland | `exec-once = clipargod`, or `hl.on("hyprland.start", function() hl.exec_cmd("clipargod") end)` in a Lua config |
+| Hyprland | `hl.on("hyprland.start", function() hl.exec_cmd("clipargod") end)` |
 | sway | `exec clipargod` (not `exec_always`: every sway reload would start a second instance, which exits at once because one is running) |
 | niri | `spawn-at-startup "clipargod"` |
 | labwc | `clipargod &` in `~/.config/labwc/autostart` |
@@ -72,7 +72,7 @@ A popup that stays running hidden and appears instantly on a keybinding. Bind th
 
 | | Key binding | Start hidden with the session |
 | --- | --- | --- |
-| Hyprland | `bind = SUPER, V, exec, clipargo-default-gui-ctl toggle` | `exec-once = clipargo-default-gui` |
+| Hyprland | `hl.bind("SUPER + V", hl.dsp.exec_cmd("clipargo-default-gui-ctl toggle"))` | `hl.on("hyprland.start", function() hl.exec_cmd("clipargo-default-gui") end)` |
 | sway | `bindsym --no-warn $mod+v exec clipargo-default-gui-ctl toggle` (sway's default config binds `$mod+v` too) | `exec clipargo-default-gui` |
 | niri | `Mod+V { spawn "clipargo-default-gui-ctl" "toggle"; }` in `binds`, replacing niri's default `Mod+V { toggle-window-floating; }` | `spawn-at-startup "clipargo-default-gui"` |
 | labwc | `<keybind key="W-v"><action name="Execute" command="clipargo-default-gui-ctl toggle" /></keybind>` in the `<keyboard>` section of `~/.config/labwc/rc.xml` | `clipargo-default-gui &` in `~/.config/labwc/autostart` |
