@@ -7,7 +7,7 @@ GTK4 popup, persistent history and command-line tools, with configurable look an
 [![CI](https://github.com/genogenov/clipargo/actions/workflows/ci.yml/badge.svg)](https://github.com/genogenov/clipargo/actions/workflows/ci.yml)
 [![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-blue)](#license)
 
-[Quick start](#quick-start) · [Configuration](docs/CONFIGURATION.md) · [Command line](docs/CLI.md) · [Benchmarks](BENCHMARKS.md) · [More docs](#documentation)
+[Quick start](#quick-start) · [Configuration](docs/CONFIGURATION.md) · [Command line](docs/CLI.md) · [Benchmarks](BENCHMARKS.md) · [Architecture](docs/ARCHITECTURE.md) · [More docs](#documentation)
 
 <p align="center">
   <img src="docs/demos/rich-text.gif" alt="Copy text, a link and an image, then paste them back from the clipargo popup" width="900">
@@ -73,19 +73,14 @@ clipargo is a set of small programs:
 From the AUR, with an AUR helper such as yay:
 
 ```sh
-yay -S clipargo-bin
+yay -S clipargo-bin    # prebuilt binaries, the command-line tools included
 ```
 
 Or built from source:
 
 ```sh
 yay -S clipargo
-```
-
-Optionally, the command-line tools `clipargo-copy` and `clipargo-paste`:
-
-```sh
-yay -S clipargo-cli
+yay -S clipargo-cli    # optional: the command-line tools clipargo-copy and clipargo-paste
 ```
 
 ### Fedora
@@ -307,17 +302,11 @@ Dependencies:
 ## Documentation
 
 - [Configuration](docs/CONFIGURATION.md): the history service, the popup and auto-paste
+- [Styling](docs/STYLING.md): the popup's CSS classes, states and color variables
 - [Command line](docs/CLI.md): the copy and paste tools, `clipargo-copy` and `clipargo-paste`
+- [IPC protocol](docs/PROTOCOL.md): build your own UI or scripts on top of the history service
 - [Benchmarks](BENCHMARKS.md): how fast it is, and how to measure it yourself
 - [Architecture](docs/ARCHITECTURE.md): the components, the tech stack and the engineering choices behind them
-
-## Styling
-
-See [Styling](docs/STYLING.md) for the popup's CSS classes, states and color variables.
-
-## IPC protocol
-
-See [IPC protocol](docs/PROTOCOL.md) to build your own UI or scripts on top of the history service.
 
 ## How it works
 
