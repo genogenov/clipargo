@@ -94,9 +94,21 @@ sudo dnf install clipargo
 
 Only want the command-line tools? `sudo dnf install clipargo-cli` installs just `clipargo-copy` and `clipargo-paste`.
 
+### NixOS and Nix
+
+From this repository's flake, on x86_64 and aarch64 ([flakes enabled](https://wiki.nixos.org/wiki/Flakes)):
+
+```sh
+nix profile install github:genogenov/clipargo
+```
+
+Only want the command-line tools? `nix profile install github:genogenov/clipargo#clipargo-cli` installs just `clipargo-copy` and `clipargo-paste`. Install one or the other: `clipargo` already includes them.
+
+On NixOS, add the flake's `clipargo` package to `environment.systemPackages` instead; for the systemd service ([Quick start](#quick-start)), add it to `systemd.packages` too.
+
 ### Other distros
 
-Packages for Debian, Ubuntu, openSUSE and NixOS are coming. Until then, use the prebuilt binaries or build from source.
+Packages for Debian, Ubuntu and openSUSE are coming. Until then, use the prebuilt binaries or build from source.
 
 ### Prebuilt binaries
 
