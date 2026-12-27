@@ -94,6 +94,53 @@ sudo dnf install clipargo
 
 Only want the command-line tools? `sudo dnf install clipargo-cli` installs just `clipargo-copy` and `clipargo-paste`.
 
+### Debian-based distros (Ubuntu, Pop!_OS, Raspberry Pi OS, Linux Mint, ...)
+
+For Debian 13+, Ubuntu 26.04+ and distros based on them, on x86_64 and aarch64.
+
+<details>
+<summary><b>From the custom repository (updates supported)</b></summary>
+
+Add the repository on the [openSUSE Build Service](https://build.opensuse.org/project/show/home:ggenov:clipargo) once, and updates come with your system's:
+
+```sh
+repo=https://download.opensuse.org/repositories/home:/ggenov:/clipargo/Debian_13    # Ubuntu-based: .../xUbuntu_26.04
+sudo apt install curl
+sudo curl -fsSL -o /etc/apt/keyrings/clipargo.asc "$repo/Release.key"
+echo "deb [signed-by=/etc/apt/keyrings/clipargo.asc] $repo/ /" | sudo tee /etc/apt/sources.list.d/clipargo.list
+sudo apt update
+sudo apt install clipargo
+```
+
+Only want the command-line tools? `sudo apt install clipargo-cli` installs just `clipargo-copy` and `clipargo-paste`.
+
+</details>
+
+<details>
+<summary><b>From the latest release .deb</b></summary>
+
+Download `clipargo` and, for the command-line tools, `clipargo-cli` for your machine (amd64 or arm64) from the [latest release](https://github.com/genogenov/clipargo/releases/latest), then install them:
+
+```sh
+sudo apt install ./clipargo*.deb
+```
+
+To update, install the files of a newer release the same way.
+
+</details>
+
+### openSUSE
+
+For Tumbleweed, from the [openSUSE Build Service](https://build.opensuse.org/project/show/home:ggenov:clipargo):
+
+```sh
+sudo zypper addrepo https://download.opensuse.org/repositories/home:/ggenov:/clipargo/openSUSE_Tumbleweed/home:ggenov:clipargo.repo    # aarch64: openSUSE_Factory_ARM instead of openSUSE_Tumbleweed
+sudo zypper refresh
+sudo zypper install clipargo
+```
+
+Only want the command-line tools? `sudo zypper install clipargo-cli` installs just `clipargo-copy` and `clipargo-paste`.
+
 ### NixOS and Nix
 
 From this repository's flake, on x86_64 and aarch64 ([flakes enabled](https://wiki.nixos.org/wiki/Flakes)):
@@ -108,7 +155,7 @@ On NixOS, add the flake's `clipargo` package to `environment.systemPackages` ins
 
 ### Other distros
 
-Packages for Debian, Ubuntu and openSUSE are coming. Until then, use the prebuilt binaries or build from source.
+Use the prebuilt binaries or build from source.
 
 ### Prebuilt binaries
 
