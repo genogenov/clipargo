@@ -54,18 +54,24 @@ jobs:
           if [ -n "$TAG" ] && [ "v$version" != "$TAG" ]; then
             echo "tag $TAG, workspace version $version"; exit 1
           fi
-      # The source tarball is GitHub's own "Source code" archive of the tag.
-      - name: Vendored dependencies
+      - run: cargo install cargo-about --locked --features cli --version "$CARGO_ABOUT_VERSION"
+      - name: Third-party licenses
+        run: |
+          mkdir out
+          cargo about generate --workspace --locked about.hbs -o out/THIRD-PARTY-LICENSES.txt
+      # The distro packages build from this file alone, without network. `cargo vendor` prints the
+      # config that points cargo to vendor/.
+      - name: Source tarball with the vendored dependencies
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          mkdir out
-          cargo vendor --locked vendor > /dev/null
-          tar --sort=name --mtime="@$(git log -1 --format=%ct)" --owner=0 --group=0 --numeric-owner -cf - vendor \
-            | xz -T1 > "out/clipargo-$VERSION-vendor.tar.xz"
-      - run: cargo install cargo-about --locked --features cli --version "$CARGO_ABOUT_VERSION"
-      - name: Third-party licenses
-        run: cargo about generate --workspace --locked about.hbs -o out/THIRD-PARTY-LICENSES.txt
+          name="clipargo-$VERSION"
+          git archive --prefix="$name/" HEAD | tar -x
+          mkdir "$name/.cargo"
+          (cd "$name" && cargo vendor --locked vendor > .cargo/config.toml)
+          cp out/THIRD-PARTY-LICENSES.txt "$name/"
+          tar --sort=name --mtime="@$(git log -1 --format=%ct)" --owner=0 --group=0 --numeric-owner -cf - "$name" \
+            | xz -T1 > "out/$name-vendored.tar.xz"
       # Here, not in the release job: tools from crates.io never run next to the write token.
       - run: cargo install parse-changelog --locked --version "$PARSE_CHANGELOG_VERSION"
       # A dry run reports a missing section without failing.

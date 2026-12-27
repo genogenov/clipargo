@@ -1,0 +1,4 @@
+target/release/clipargod usr/bin
+target/release/clipargo-default-gui usr/bin
+target/release/clipargo-default-gui-ctl usr/bin
+dist/systemd/clipargod.service usr/lib/systemd/user

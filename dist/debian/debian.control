@@ -1,0 +1,37 @@
+Source: clipargo
+Section: utils
+Priority: optional
+Maintainer: Geno Genov <ggenov@fedoraproject.org>
+Build-Depends: debhelper-compat (= 13),
+               cargo (>= 1.93),
+               rustc (>= 1.93),
+               libgtk-4-dev (>= 4.18),
+               libgtk4-layer-shell-dev (>= 1.0.4)
+Standards-Version: 4.7.2
+Homepage: https://github.com/genogenov/clipargo
+Rules-Requires-Root: no
+
+Package: clipargo
+Architecture: linux-any
+Depends: ${misc:Depends}, ${shlibs:Depends},
+         libgtk-4-1 (>= 4.18),
+         libgtk4-layer-shell0 (>= 1.0.4)
+Recommends: clipargo-cli
+Description: all-in-one clipboard manager for Linux on Wayland
+ GTK4 popup, persistent history and command-line tools, with configurable look
+ and behavior. Auto-paste that works even in terminals. Stores multiple data
+ formats per copy. IPC protocol for extending it with your own scripts and UI.
+ .
+ This package has the history daemon clipargod with its systemd user service
+ and the popup that shows the history.
+
+Package: clipargo-cli
+Architecture: linux-any
+Depends: ${misc:Depends}, ${shlibs:Depends}
+Description: copy and paste CLI tools for Wayland
+ GTK4 popup, persistent history and command-line tools, with configurable look
+ and behavior. Auto-paste that works even in terminals. Stores multiple data
+ formats per copy. IPC protocol for extending it with your own scripts and UI.
+ .
+ This package has the clipargo-copy and clipargo-paste commands. They work
+ without the rest of clipargo.

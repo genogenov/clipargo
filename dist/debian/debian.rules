@@ -1,0 +1,24 @@
+#!/usr/bin/make -f
+
+# Builds offline from the release's vendored source tarball.
+export CARGO_HOME = $(CURDIR)/debian/cargo-home
+# dh_strip strips the binaries and keeps the symbols in the -dbgsym packages.
+export CARGO_PROFILE_RELEASE_DEBUG = 1
+export CARGO_PROFILE_RELEASE_STRIP = false
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	cargo build --release --frozen -p clipargod -p clipargo-copy -p clipargo-paste -p clipargo-default-gui
+
+override_dh_auto_test:
+	cargo test --frozen --workspace
+
+# Users start it themselves: on a compositor without data-control (GNOME) it can't work.
+override_dh_installsystemduser:
+	dh_installsystemduser --no-enable
+
+# The crates' Cargo.toml.orig files are in their checksums.
+override_dh_clean:
+	dh_clean -X.orig
