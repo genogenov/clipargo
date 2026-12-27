@@ -1,0 +1,2 @@
+target/release/clipargo-copy usr/bin
+target/release/clipargo-paste usr/bin

@@ -5,7 +5,13 @@ upstream_tag_template: "v{version}"
 
 actions:
   # Packit runs actions without a shell: bash expands the variable.
+  # Source0 would be a plain `git archive`, without vendor/: use the release's tarball.
+  create-archive: bash -c 'f="clipargo-$PACKIT_PROJECT_VERSION-vendored.tar.xz"; curl -fsSLO "https://github.com/genogenov/clipargo/releases/download/v$PACKIT_PROJECT_VERSION/$f" && echo "$f"'
   changelog-entry: bash -c 'echo "- Update to ${PACKIT_PROJECT_VERSION}"'
+
+# for create-archive
+srpm_build_deps:
+  - curl
 
 jobs:
   - job: copr_build

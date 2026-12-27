@@ -4,7 +4,7 @@ pkgbase=clipargo
 pkgname=(clipargo clipargo-cli)
 pkgver=0.1.2
 pkgrel=1
-pkgdesc='Fast, lightweight clipboard manager for Wayland'
+pkgdesc='All-in-one clipboard manager for Linux on Wayland'
 arch=(x86_64 aarch64)
 url='https://github.com/genogenov/clipargo'
 license=('MIT OR Apache-2.0')
@@ -40,7 +40,7 @@ _install_licenses() {
 }
 
 package_clipargo() {
-  pkgdesc='Fast, lightweight clipboard manager for Wayland: history service and popup'
+  pkgdesc='All-in-one clipboard manager for Linux on Wayland'
   depends=(glib2 # libglib-2.0.so libgio-2.0.so libgobject-2.0.so
            glibc # libc.so
            gtk4 # libgtk-4.so
@@ -58,7 +58,7 @@ package_clipargo() {
 }
 
 package_clipargo-cli() {
-  pkgdesc='Fast clipboard copy and paste commands for Wayland'
+  pkgdesc='Copy and paste CLI tools for Wayland'
   depends=(glibc # libc.so
            libgcc) # libgcc_s.so
 

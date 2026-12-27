@@ -48,16 +48,8 @@ rustPlatform.buildRustPackage {
   cargoLock.lockFile = ../../Cargo.lock;
 
   cargoBuildFlags = cargoPackageFlags;
-  # clipargo runs every test, clipargo-cli only its own crates' (no GTK in its inputs)
-  cargoTestFlags =
-    if cliOnly then
-      cargoPackageFlags
-      ++ [
-        "-p"
-        "clipargo-core"
-      ]
-    else
-      [ "--workspace" ];
+  # no binary cache serves this flake, so every install builds here: the tests run in CI instead
+  doCheck = false;
 
   nativeBuildInputs = lib.optionals (!cliOnly) [
     pkg-config
@@ -92,7 +84,11 @@ rustPlatform.buildRustPackage {
   nativeInstallCheckInputs = [ versionCheckHook ];
 
   meta = {
-    description = "Fast, lightweight clipboard manager for Wayland";
+    description =
+      if cliOnly then
+        "Copy and paste CLI tools for Wayland"
+      else
+        "All-in-one clipboard manager for Linux on Wayland";
     homepage = "https://github.com/genogenov/clipargo";
     # clipargod's thumbnails use jpeg-encoder: (MIT OR Apache-2.0) AND IJG
     license =
