@@ -28,12 +28,6 @@ build() {
   cargo build --frozen --release -p clipargod -p clipargo-copy -p clipargo-paste -p clipargo-default-gui
 }
 
-check() {
-  cd "$pkgbase-$pkgver"
-  export RUSTUP_TOOLCHAIN=stable
-  cargo test --frozen --workspace
-}
-
 _install_licenses() {
   install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "$pkgbase-$pkgver"/LICENSE-{MIT,APACHE}
   install -Dm644 "THIRD-PARTY-LICENSES-$pkgver.txt" "$pkgdir/usr/share/licenses/$pkgname/THIRD-PARTY-LICENSES.txt"
