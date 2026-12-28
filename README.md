@@ -287,7 +287,7 @@ More details in [Configuration](docs/CONFIGURATION.md#clipargod-history-service)
 | Compositor | Config line |
 | --- | --- |
 | Hyprland | `hl.bind("SUPER + V", hl.dsp.exec_cmd("clipargo-default-gui-ctl toggle"))` |
-| sway | `bindsym --no-warn $mod+v exec clipargo-default-gui-ctl toggle` (`--no-warn`: sway's default config binds $mod+v too) |
+| sway | `bindsym --to-code --no-warn $mod+v exec clipargo-default-gui-ctl toggle` (`--to-code`: works while a second keyboard layout is active, too; `--no-warn`: sway's default config binds $mod+v too) |
 | niri | `Mod+V { spawn "clipargo-default-gui-ctl" "toggle"; }` in `binds`, replacing niri's default `Mod+V` line |
 
 Other compositors: see [Configuration](docs/CONFIGURATION.md#clipargo-default-gui-popup).

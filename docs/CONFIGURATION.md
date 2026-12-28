@@ -73,7 +73,7 @@ A popup that stays running hidden and appears instantly on a keybinding. Bind th
 | | Key binding | Start hidden with the session |
 | --- | --- | --- |
 | Hyprland | `hl.bind("SUPER + V", hl.dsp.exec_cmd("clipargo-default-gui-ctl toggle"))` | `hl.on("hyprland.start", function() hl.exec_cmd("clipargo-default-gui") end)` |
-| sway | `bindsym --no-warn $mod+v exec clipargo-default-gui-ctl toggle` (sway's default config binds `$mod+v` too) | `exec clipargo-default-gui` |
+| sway | `bindsym --to-code --no-warn $mod+v exec clipargo-default-gui-ctl toggle` (sway's default config binds `$mod+v` too) | `exec clipargo-default-gui` |
 | niri | `Mod+V { spawn "clipargo-default-gui-ctl" "toggle"; }` in `binds`, replacing niri's default `Mod+V { toggle-window-floating; }` | `spawn-at-startup "clipargo-default-gui"` |
 | labwc | `<keybind key="W-v"><action name="Execute" command="clipargo-default-gui-ctl toggle" /></keybind>` in the `<keyboard>` section of `~/.config/labwc/rc.xml` | `clipargo-default-gui &` in `~/.config/labwc/autostart` |
 | river | `riverctl map normal Super V spawn "clipargo-default-gui-ctl toggle"` in `~/.config/river/init` | `riverctl spawn clipargo-default-gui` |
