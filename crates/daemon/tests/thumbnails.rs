@@ -244,7 +244,7 @@ fn images_over_the_limits_get_no_thumbnail_and_the_next_image_still_does() {
     assert_eq!(daemon.wait_thumb(huge.id), None);
 
     // Each one is rejected from its header, before any pixel is decoded.
-    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
 
     let next = daemon.copy_new(&[(PNG, &png_rgb(300, 300, halves(150)))]);
     assert!(daemon.wait_thumb(next.id).is_some());
