@@ -134,7 +134,7 @@ To update, install the files of a newer release the same way.
 For Tumbleweed, from the [openSUSE Build Service](https://build.opensuse.org/project/show/home:ggenov:clipargo):
 
 ```sh
-sudo zypper addrepo https://download.opensuse.org/repositories/home:/ggenov:/clipargo/openSUSE_Tumbleweed/home:ggenov:clipargo.repo    # aarch64: openSUSE_Factory_ARM instead of openSUSE_Tumbleweed
+sudo zypper addrepo --refresh https://download.opensuse.org/repositories/home:/ggenov:/clipargo/openSUSE_Tumbleweed/home:ggenov:clipargo.repo    # aarch64: openSUSE_Factory_ARM instead of openSUSE_Tumbleweed
 sudo zypper refresh
 sudo zypper install clipargo
 ```
