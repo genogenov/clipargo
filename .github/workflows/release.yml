@@ -141,9 +141,60 @@ jobs:
           name: binaries-${{ matrix.arch }}
           path: out/*
 
+  # The same Debian packaging as on OBS, built from the vendored source tarball. The .debs install
+  # on Debian 13+ and Ubuntu 26.04+.
+  debs:
+    needs: source
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, os: ubuntu-24.04 }
+          - { arch: aarch64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    container:
+      image: debian:trixie
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+      # CI has tested this commit
+      DEB_BUILD_OPTIONS: nocheck
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: source
+      - name: Unpack, add debian/
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends xz-utils
+          tar xf "clipargo-$VERSION-vendored.tar.xz"
+          cd "clipargo-$VERSION"
+          mkdir debian
+          for file in dist/debian/debian.*; do cp "$file" "debian/${file#dist/debian/debian.}"; done
+          sed -i "1s/(.*)/($VERSION-1)/" debian/changelog
+      - name: Build dependencies
+        run: |
+          # Debian 13's own Rust is too old
+          echo "deb http://deb.debian.org/debian trixie-backports main" > /etc/apt/sources.list.d/backports.list
+          apt-get update
+          apt-get install -y --no-install-recommends dpkg-dev cargo/trixie-backports rustc/trixie-backports
+          apt-get build-dep -y --no-install-recommends "./clipargo-$VERSION"
+      - name: Build
+        run: cd "clipargo-$VERSION" && dpkg-buildpackage -us -uc -b
+      - name: Install
+        run: |
+          mkdir out
+          mv clipargo_*.deb clipargo-cli_*.deb out/
+          apt-get install -y --no-install-recommends ./out/*.deb
+          for program in clipargod clipargo-copy clipargo-paste clipargo-default-gui clipargo-default-gui-ctl; do
+            "$program" --version
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: binaries-deb-${{ matrix.arch }}
+          path: out/*
+
   release:
     if: github.event_name == 'push' || inputs.tag != ''
-    needs: [source, binaries]
+    needs: [source, binaries, debs]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
